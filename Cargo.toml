@@ -5,4 +5,4 @@ members = ["crates/syntax", "crates/check", "crates/wasm", "crates/cli"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "UNLICENSED"
+license = "MIT OR Apache-2.0"

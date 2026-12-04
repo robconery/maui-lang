@@ -21,7 +21,7 @@ Read SPEC.md. Do not write any Rust in this session.
 Stop there and report. I will review REFERENCE.md and QUESTIONS.md before the next step.
 ```
 
-## 2. Agent test
+## 2. Agent test (not run yet)
 
 ```
 Test whether an agent can learn the language from the page.
@@ -39,74 +39,74 @@ Then revise REFERENCE.md to fix those gaps and run the three briefs again with f
 Report both rounds.
 ```
 
-## 3. Parser and formatter
+## 3. Parser and formatter (done December 4, 2026)
 
 ```
 Create the Cargo workspace from the layout in CLAUDE.md. Build crates/syntax: lexer, parser and
-formatter for everything in docs/REFERENCE.md. Build crates/cli with `x check` (parse only for
-now) and `x read`.
+formatter for everything in docs/REFERENCE.md. Build crates/cli with `maui check` (parse only for
+now) and `maui read`.
 
 Every syntax error points at the source line and ends with a one-line fix. Add a test per error.
 All files in examples/ must parse, and formatting them must change nothing.
 Show me the plan first.
 ```
 
-## 4. Architecture checks
+## 4. Architecture checks (done December 4, 2026)
 
 ```
 Build the v0 architecture checks from the "What the compiler checks" table in SPEC.md: undeclared
 dependency, dependency cycle, fan-out cap, a query that writes, IO outside a declared port, and
-the two cohesion warnings. Wire them into `x check`.
+the two cohesion warnings. Wire them into `maui check`.
 
 For each check, add one passing and one failing fixture under tests/, with the exact error text
 asserted. Show me the plan first.
 ```
 
-## 5. WebAssembly output and examples
+## 5. WebAssembly output and examples (done December 4, 2026)
 
 ```
 Build crates/wasm: compile the language to WebAssembly as described in "From source to machine
 code" in SPEC.md. One arena per request, ports as imports. Run every example block as compiled
-WebAssembly in Wasmtime from `x check`, cached per operation.
+WebAssembly in Wasmtime from `maui check`, cached per operation.
 
 No interpreter anywhere, including for tests. Show me the plan first, including the memory layout
 for strings and records.
 ```
 
-## 6. Contracts and margin marks
+## 6. Contracts and margin marks (done December 4, 2026)
 
 ```
 Check requires and ensures on the examples and on generated inputs. Show the margin marks in
-`x read` and `x check` exactly as SPEC.md defines them: contracts show ~ in v0, never ✓.
+`maui read` and `maui check` exactly as SPEC.md defines them: contracts show ~ in v0, never ✓.
 A contract broken by a generated input is an error that prints the input. Show me the plan first.
 ```
 
-## 7. Free plan budget report
+## 7. Free plan budget report (done December 4, 2026)
 
 ```
 Create targets/cloudflare-free.limits from the limits table in SPEC.md. Count the worst-case reads
-and writes of every command. Add the budget report to `x check` as shown in SPEC.md: per-request
+and writes of every command. Add the budget report to `maui check` as shown in SPEC.md: per-request
 limits are errors, daily limits are capacity warnings, expects turns a warning into pass or fail,
 CPU is measured with Wasmtime instruction counting and labelled "measured". Every line that is
 not a pass ends with a one-line fix. Show me the plan first.
 ```
 
-## 8. Deploy
+## 8. Deploy (built December 4, 2026; not deployed yet)
 
 ```
-Build `x deploy` for the Cloudflare Workers free plan: generate the JavaScript entry file that
-loads the WebAssembly and binds ports to D1 and Durable Object SQLite, then deploy. `x deploy`
+Build `maui deploy` for the Cloudflare Workers free plan: generate the JavaScript entry file that
+loads the WebAssembly and binds ports to D1 and Durable Object SQLite, then deploy. `maui deploy`
 refuses when the budget report has an error, and prints the live URL and the budget summary when
-it succeeds. Build `x new` so a new project deploys as-is.
+it succeeds. Build `maui new` so a new project deploys as-is.
 
 Stop and ask me when you need a Cloudflare API token. Read it from the OS keychain, never from a
 file. Show me the plan first.
 ```
 
-## 9. Teach and ship
+## 9. Teach and ship (teach done December 4, 2026; ship not built)
 
 ```
-Build `x teach`, which writes docs/REFERENCE.md into the agent instructions file of the current
-project. Build `x ship "message"` on an embedded Jujutsu library with Git storage, recording which
+Build `maui teach`, which writes docs/REFERENCE.md into the agent instructions file of the current
+project. Build `maui ship "message"` on an embedded Jujutsu library with Git storage, recording which
 contracts and dependencies changed. Show me the plan first.
 ```
