@@ -260,6 +260,36 @@ export function createHost(wasmModule, schema, assets = {}) {
     return json(500, { error: "too many storage reads for one request" });
   }
 
+  // Sign-in. With Cloudflare Access turned on for the Worker, every request carries a signed
+  // token. When the Worker has POLICY_AUD and TEAM_DOMAIN set (the values the Access dialog
+  // shows), the host checks that token too, so a request can't skip Access some other way.
+  let accessKeys = null;
+  const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+  async function signedIn(request, env) {
+    if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return true;
+    const token = request.headers.get("cf-access-jwt-assertion");
+    if (!token) return false;
+    const [h, p, sig] = token.split(".");
+    if (!h || !p || !sig) return false;
+    try {
+      const header = JSON.parse(dec.decode(b64(h)));
+      const claims = JSON.parse(dec.decode(b64(p)));
+      const team = String(env.TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "");
+      if (!accessKeys) accessKeys = (await (await fetch(`https://${team}/cdn-cgi/access/certs`)).json()).keys;
+      const jwk = accessKeys.find((k) => k.kid === header.kid);
+      if (!jwk) {
+        accessKeys = null;
+        return false;
+      }
+      const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+      const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64(sig), enc.encode(`${h}.${p}`));
+      const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      return ok && aud.includes(env.POLICY_AUD) && claims.exp * 1000 > Date.now();
+    } catch {
+      return false;
+    }
+  }
+
   const decoded = new Map();
   function page(url) {
     const path = url.pathname.endsWith("/") ? url.pathname + "index.html" : url.pathname;
@@ -274,6 +304,9 @@ export function createHost(wasmModule, schema, assets = {}) {
 
   return {
     async fetch(request, env) {
+      if (!(await signedIn(request, env))) {
+        return json(403, { error: "this app needs you to sign in", fix: "open the app's address in a browser and sign in through Cloudflare Access" });
+      }
       const url = new URL(request.url);
       const parts = url.pathname.split("/").filter(Boolean);
       if (url.pathname === "/_maui/operations") return json(200, describe());

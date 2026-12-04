@@ -251,6 +251,7 @@ esac
     assert!(out.status.success(), "{text}");
     assert!(text.contains("made the D1 database app"), "{text}");
     assert!(text.contains("live at https://app.rob.workers.dev"), "{text}");
+    assert!(text.contains("turn on Cloudflare Access"), "{text}");
     let sent = std::fs::read_to_string(&log).unwrap();
     // The token only ever goes over standard input.
     for line in sent.lines().filter(|l| l.starts_with("ARGS")) {

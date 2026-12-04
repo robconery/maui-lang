@@ -602,6 +602,7 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
         None => "your workers.dev address (pick a subdomain in the Cloudflare dashboard first)".into(),
     };
     println!("\nlive at {url}\nMaui is on the internet now, for free.\n");
+    println!("Anyone with the address can use it. To make people sign in, open the Worker in the\nCloudflare dashboard, Settings, Domains & Routes, and turn on Cloudflare Access. Then set\nPOLICY_AUD and TEAM_DOMAIN from that dialog as the Worker's variables, and the app checks\nevery request's sign-in too.\n");
     if let Some(b) = &run.budget {
         print!("{}", budget::render(p, b));
     }

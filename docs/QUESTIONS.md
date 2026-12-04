@@ -87,3 +87,10 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 - **`maui dev`** listens on the first free port from 8787 to 8799 on 127.0.0.1, since the spec names no flags. Operations run in the browser tab with localStorage standing in for D1, so a POST to the dev server answers 501 with a fix line.
 - **A `then` query may take `T or none`** where the operation answers with `T`.
 - **Presenter modules are also deployed** as routes, since they're ordinary modules. Harmless, since their queries are pure, but the budget counts them.
+
+## Questions from the ship list (December 4, 2026)
+
+- **Sign-in is Cloudflare Access,** turned on in the dashboard for the Worker's workers.dev address (Zero Trust's free plan covers small teams). `maui deploy` prints how. When the Worker has `POLICY_AUD` and `TEAM_DOMAIN` set, `host.js` also checks the Access token on every request with WebCrypto, so the check doesn't rest on the edge alone. The token check was verified in a browser against signed, expired, tampered and wrong-audience tokens; there is no JavaScript engine in the Rust tests to run it there. The language has no idea of who is signed in yet, so an app can't say "only the owner may withdraw". That needs a spec change.
+- **`query all`** returns the first N rows by key, N from the list type. There is no paging or filtering yet.
+- **Presenter modules** are the modules a page names with `data-maui-presenter`. They are left out of the Worker budget.
+- **`maui new NAME`** makes a web app: `NAME.mz`, `screen.mz`, `pages/index.html`, `pages/app.css`. The names `screen` and `money` are refused because the template uses them.
