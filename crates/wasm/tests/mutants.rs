@@ -34,7 +34,9 @@ fn wrong_body_fails_example_and_ensures() {
 
 #[test]
 fn missing_requires_fails_rejected_example() {
-    let acct = ex("account.mz").replace("  requires account.status == open\n", "");
+    let acct = ex("account.mz")
+        .replace("  requires account.status == open because \"the account is frozen\"\n", "")
+        .replace("then rejected because \"the account is frozen\"", "then rejected");
     let out = run(&[("account.mz", acct), ("money.mz", ex("money.mz"))]);
     let all = out.join("\n");
     assert!(
@@ -189,4 +191,77 @@ query total big
     let large = small.replace("up to 100\n", "up to 1000000\n");
     let (s, l) = (fuel_of("big.mz", small, "total"), fuel_of("big.mz", &large, "total"));
     assert!(l > s * 5000, "a list 10,000 times longer should cost far more: {s} vs {l}");
+}
+
+#[test]
+fn rejected_for_the_wrong_reason_fails() {
+    // Swap the reasons: the frozen-account example now claims the amount was the problem.
+    let acct = ex("account.mz")
+        .replace(
+            "  requires amount > 0\n  requires account.status",
+            "  requires amount > 0 because \"nothing to deposit\"\n  requires account.status",
+        )
+        .replace(
+            "then rejected because \"the account is frozen\"",
+            "then rejected because \"nothing to deposit\"",
+        );
+    let out = run(&[("account.mz", acct), ("money.mz", ex("money.mz"))]);
+    let all = out.join("\n");
+    assert!(
+        all.contains("example expects rejected because \"nothing to deposit\", but it was rejected because \"the account is frozen\""),
+        "{all}"
+    );
+    assert!(
+        all.lines()
+            .last()
+            .unwrap_or("")
+            .contains("fix: change the `given` lines so the `requires` that says \"nothing to deposit\" is the one that fails"),
+        "{all}"
+    );
+}
+
+#[test]
+fn rejected_for_the_right_reason_passes() {
+    let out = run(&[("account.mz", ex("account.mz")), ("money.mz", ex("money.mz"))]);
+    assert!(out.is_empty(), "{}", out.join("\n"));
+}
+
+#[test]
+fn a_reasoned_example_still_fails_when_an_input_gets_through() {
+    // Without the frozen `given`, open accounts take the deposit, so the example must fail.
+    let acct = ex("account.mz").replace("    given account.status == frozen\n", "");
+    let out = run(&[("account.mz", acct), ("money.mz", ex("money.mz"))]);
+    let all = out.join("\n");
+    assert!(
+        all.contains("example expects rejected, but this input meets every `requires`"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_rejection_inside_names_the_inner_rule() {
+    // Drop send's own check, so withdraw turns the call away from inside.
+    let transfer = ex("transfer.mz")
+        .replace(
+            "  requires Account.can_withdraw transfer.amount, from: source because \"the source account can't cover it\"\n",
+            "",
+        )
+        .replace(
+            "  example not enough money\n    given transfer.amount == 500\n    given source.balance == 100\n    send transfer, from: source, to: target\n    then rejected because \"the source account can't cover it\"\n",
+            "",
+        );
+    let out = run(&[
+        ("transfer.mz", transfer),
+        ("account.mz", ex("account.mz")),
+        ("money.mz", ex("money.mz")),
+    ]);
+    let all = out.join("\n");
+    assert!(
+        all.contains("send was rejected inside by withdraw: there is not enough money, though every `requires` of send held"),
+        "{all}"
+    );
+    assert!(
+        all.contains("fix: add the inner call's `requires` to this operation's `requires`"),
+        "{all}"
+    );
 }

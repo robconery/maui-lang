@@ -41,12 +41,12 @@ query can_withdraw amount is Money, from: account
 command withdraw amount is Money, from: account
   writes Ledger
   expects 2000 a day
-  requires can_withdraw amount, from: account
+  requires can_withdraw amount, from: account because "there is not enough money"
   ensures  account.balance == before.balance - amount
   example overdraft
     given account.balance == 100
     withdraw 500, from: account
-    then rejected
+    then rejected because "there is not enough money"
   does
     Ledger.save account with balance: account.balance - amount
 ```
@@ -60,10 +60,10 @@ command withdraw amount is Money, from: account
 
 ## Contracts and examples
 
-- `requires` must be true before the call. A call that breaks one is rejected and changes nothing.
+- `requires` must be true before the call. A call that breaks one is rejected and changes nothing. `because "reason"` at the end of the line is what the caller is told.
 - `ensures` must be true after the call. A parameter name means its value after the call. `before` is the owned value at entry.
 - Contracts may call queries, port queries included. They never call commands.
-- An `example`, with an optional name, is `given` lines, one call, then `then` with a condition or `then rejected`. `given` fixes a value or what a port query returns. Everything else is generated so that every `requires` holds, unless a `given` contradicts one.
+- An `example`, with an optional name, is `given` lines, one call, then `then` with a condition or `then rejected`. `then rejected because "reason"` also insists the `requires` with that reason is the one that says no. `given` fixes a value or what a port query returns. Everything else is generated so that every `requires` holds, unless a `given` contradicts one.
 - `expects 2000 a day` declares load for the limit report.
 
 ## Bodies

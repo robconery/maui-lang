@@ -117,6 +117,8 @@ pub struct OpInfo {
     pub writes: Vec<String>,
     pub expects: Option<u64>,
     pub requires: Vec<(TExpr, Span)>,
+    /// The `because` reason of each entry in `requires`, in the same order.
+    pub because: Vec<Option<String>>,
     pub ensures: Vec<(TExpr, Span)>,
     pub examples: Vec<ExampleInfo>,
     pub body: Vec<TStmt>,
@@ -140,6 +142,8 @@ pub struct ExampleInfo {
     pub args: Vec<GVal>,
     /// None means `then rejected`.
     pub then: Option<TExpr>,
+    /// The reason in `then rejected because "..."`; it matches a `because` of a `requires` line.
+    pub rejected_because: Option<String>,
     pub then_span: Span,
 }
 

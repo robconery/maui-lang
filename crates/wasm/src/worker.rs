@@ -116,7 +116,7 @@ fn schema(p: &Program) -> String {
                 })
                 .collect();
             format!(
-                r#"{{"module":{},"name":{},"export":{},"kind":{},"params":[{}],"returns":{},"owned":{},"reads":{},"load":{}}}"#,
+                r#"{{"module":{},"name":{},"export":{},"kind":{},"params":[{}],"returns":{},"owned":{},"reads":{},"load":{},"requires":[{}]}}"#,
                 q(&p.mods[o.module].name),
                 q(&o.name),
                 q(&o.export_name(&p.mods)),
@@ -126,6 +126,10 @@ fn schema(p: &Program) -> String {
                 o.owned_param.map(|i| i.to_string()).unwrap_or("null".into()),
                 check::budget::request_io(p, i).reads,
                 load(i),
+                (0..o.requires.len())
+                    .map(|k| q(&crate::codegen::req_reason(p, i, k)))
+                    .collect::<Vec<_>>()
+                    .join(","),
             )
         })
         .collect();

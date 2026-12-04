@@ -28,6 +28,14 @@ fn worker_files_for_the_examples() {
         "{withdraw}"
     );
     assert!(withdraw.contains(r#""reads":1"#), "{withdraw}");
+    // A rejected call reports its `requires` reason, or the line itself when it has none.
+    assert!(withdraw.contains(r#""requires":["there is not enough money"]"#), "{withdraw}");
+    let deposit = schema.lines().find(|l| l.contains(r#""export":"Account.deposit""#)).unwrap();
+    assert!(
+        deposit.contains(r#""requires":["`requires amount > 0` did not hold","the account is frozen"]"#),
+        "{deposit}"
+    );
+    assert!(files.entry.contains("reason: reasonFor(rejected)"));
     // The replay bound comes from the counted reads, not a fixed number.
     assert!(files.entry.contains("const maxAttempts = op.reads + 1;"));
     assert!(wasmparser_magic(&files.wasm));

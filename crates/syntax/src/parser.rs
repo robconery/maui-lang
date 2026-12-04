@@ -43,6 +43,7 @@ pub const KEYWORDS: &[&str] = &[
     "up",
     "none",
     "rejected",
+    "because",
     "true",
     "false",
     "before",
@@ -436,11 +437,26 @@ fn parse_op_line(src: &Source, node: &Node) -> Result<OpLine, Vec<Diag>> {
             OpLine::Expects(n, span)
         }
         "requires" | "ensures" => {
-            let e = p.full_expr().map_err(one)?;
-            if w == "requires" {
-                OpLine::Requires(e, span)
-            } else {
-                OpLine::Ensures(e, span)
+            if p.at_end() {
+                return Err(one(src.error(
+                    span,
+                    "expected an expression",
+                    "write an expression after the keyword",
+                )));
+            }
+            let e = p.expr(true).map_err(one)?;
+            let because = p.because().map_err(one)?;
+            p.end().map_err(one)?;
+            match (w.as_str(), because) {
+                ("requires", because) => OpLine::Requires(e, because, span),
+                (_, None) => OpLine::Ensures(e, span),
+                (_, Some(_)) => {
+                    return Err(one(src.error(
+                        span,
+                        "only `requires` takes `because`",
+                        "remove `because ...` from this `ensures` line",
+                    )))
+                }
             }
         }
         "example" => {
@@ -514,8 +530,9 @@ fn parse_example(src: &Source, node: &Node, name: Option<String>) -> Result<Exam
                 then_span = c.line.span();
                 if p.peek_word("rejected") {
                     p.next();
+                    let because = p.because()?;
                     p.end()?;
-                    then = Some(Then::Rejected);
+                    then = Some(Then::Rejected(because));
                 } else {
                     then = Some(Then::Holds(p.full_expr()?));
                 }
@@ -724,6 +741,25 @@ impl<'a> P<'a> {
                 Some(w)
             }
             _ => None,
+        }
+    }
+
+    /// An optional `because "reason"` at the end of a line.
+    fn because(&mut self) -> Result<Option<String>, Diag> {
+        if !self.peek_word("because") {
+            return Ok(None);
+        }
+        self.i += 1;
+        match self.peek() {
+            Some(T::Str(s)) if !s.trim().is_empty() => {
+                let s = s.clone();
+                self.i += 1;
+                Ok(Some(s))
+            }
+            _ => Err(self.err(
+                "`because` needs a reason in double quotes",
+                "write it as `because \"there is nothing to withdraw\"`",
+            )),
         }
     }
 

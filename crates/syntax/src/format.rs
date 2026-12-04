@@ -85,6 +85,13 @@ pub fn params(ps: &[Param]) -> String {
     format!(" {}", parts.join(", "))
 }
 
+fn reason(because: &Option<String>) -> String {
+    match because {
+        Some(r) => format!(" because \"{r}\""),
+        None => String::new(),
+    }
+}
+
 fn format_op(out: &mut String, op: &Op) {
     line(out, 0, &format!("{} {}{}", op.kind.word(), op.name.text, params(&op.params)));
     let has_requires = op.lines.iter().any(|l| matches!(l, OpLine::Requires(..)));
@@ -95,7 +102,7 @@ fn format_op(out: &mut String, op: &Op) {
             OpLine::Reads(ns, _) => line(out, 1, &format!("reads {}", join_names(ns))),
             OpLine::Writes(ns, _) => line(out, 1, &format!("writes {}", join_names(ns))),
             OpLine::Expects(n, _) => line(out, 1, &format!("expects {n} a day")),
-            OpLine::Requires(e, _) => line(out, 1, &format!("requires {}", expr(e))),
+            OpLine::Requires(e, because, _) => line(out, 1, &format!("requires {}{}", expr(e), reason(because))),
             OpLine::Ensures(e, _) => {
                 let gap = if has_requires { "  " } else { " " };
                 line(out, 1, &format!("ensures{gap}{}", expr(e)))
@@ -110,7 +117,7 @@ fn format_op(out: &mut String, op: &Op) {
                 }
                 line(out, 2, &expr(&ex.call));
                 match &ex.then {
-                    Then::Rejected => line(out, 2, "then rejected"),
+                    Then::Rejected(because) => line(out, 2, &format!("then rejected{}", reason(because))),
                     Then::Holds(e) => line(out, 2, &format!("then {}", expr(e))),
                 }
             }

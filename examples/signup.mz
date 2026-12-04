@@ -23,7 +23,7 @@ command register signup
   reads Signups
   writes Signups
   requires signup.status == pending
-  requires Signups.find signup.email == none
+  requires Signups.find signup.email == none because "that email already signed up"
   ensures  Signups.find signup.email == signup
   example
     given Signups.find signup.email == none
@@ -32,14 +32,14 @@ command register signup
   example same email twice
     given Signups.find signup.email == signup
     register signup
-    then rejected
+    then rejected because "that email already signed up"
   does
     Signups.save signup
 
 command confirm signup, using: token is Text
   writes Signups
   requires signup.status == pending
-  requires token == signup.token
+  requires token == signup.token because "the token does not match"
   ensures  signup.status == confirmed
   example
     given signup.token == "abc"
@@ -48,6 +48,6 @@ command confirm signup, using: token is Text
   example wrong token
     given signup.token == "abc"
     confirm signup, using: "nope"
-    then rejected
+    then rejected because "the token does not match"
   does
     Signups.save signup with status: confirmed

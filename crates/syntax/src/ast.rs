@@ -124,7 +124,8 @@ pub enum OpLine {
     Reads(Vec<Name>, Span),
     Writes(Vec<Name>, Span),
     Expects(u64, Span),
-    Requires(Expr, Span),
+    /// The condition and its optional `because` reason.
+    Requires(Expr, Option<String>, Span),
     Ensures(Expr, Span),
     Example(Example),
     Does(Vec<Stmt>, Span),
@@ -159,7 +160,8 @@ pub struct Example {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Then {
-    Rejected,
+    /// `then rejected`, optionally `because` a reason that names one `requires` line.
+    Rejected(Option<String>),
     Holds(Expr),
 }
 

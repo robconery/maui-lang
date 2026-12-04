@@ -496,7 +496,7 @@ impl<'a> Runner<'a> {
             }
             if out.rejected {
                 let input = self.show_input(op, &env, &mocks);
-                let (msg, fix) = rejection_reason(out.reason, &info.name);
+                let (msg, fix) = rejection_reason(self.p, out.reason, &info.name);
                 rep.diags.push(src.error(info.span, msg, fix).note(&input));
                 break;
             }
@@ -551,6 +551,15 @@ impl<'a> Runner<'a> {
         let expect_reject = ex.then.is_none();
         let tries = if expect_reject { REJECT_SEARCH } else { EXAMPLE_TRIES };
         let mut candidate: Option<(Vec<Val>, HashMap<PortOpId, Val>)> = None;
+        // With `then rejected because "..."`, the rejection must come from the `requires` that says so.
+        let want = ex.rejected_because.as_deref();
+        let says_want =
+            |code: i64| codegen::decode_req(code).is_some_and(|(o, k)| o == op && info.because.get(k).and_then(|b| b.as_deref()) == want);
+        let mut wrong: Option<(i64, String)> = None;
+        let mut seen_want = false;
+        // An input that breaks a different `requires` isn't what the example is about; skip it,
+        // but keep the first one to explain a failure.
+        let mut other: Option<(i64, String)> = None;
         for _ in 0..tries {
             let (mut env, mut mocks) = self.gen_inputs(op);
             self.apply_givens(op, ex, &mut env, &mut mocks);
@@ -587,6 +596,23 @@ impl<'a> Runner<'a> {
                         );
                         return false;
                     }
+                    if want.is_some() && wrong.is_none() {
+                        wrong = Some((out.reason, self.show_input(op, &args, &mocks)));
+                    }
+                } else if want.is_some() {
+                    match self.run(op, &ptrs) {
+                        Ok(out) if says_want(out.reason) => seen_want = true,
+                        Ok(out) => {
+                            if other.is_none() {
+                                other = Some((out.reason, self.show_input(op, &args, &mocks)));
+                            }
+                        }
+                        Err(e) => {
+                            rep.diags
+                                .push(src.error(ex.span, format!("this example trapped: {e}"), "report this as a compiler bug"));
+                            return false;
+                        }
+                    }
                 } else if candidate.is_none() {
                     candidate = Some((args, mocks));
                 }
@@ -606,7 +632,7 @@ impl<'a> Runner<'a> {
             rep.max_fuel = rep.max_fuel.max(out.fuel);
             let input = self.show_input(op, &args, &mocks);
             if out.rejected {
-                let (msg, fix) = rejection_reason(out.reason, &info.name);
+                let (msg, fix) = rejection_reason(p, out.reason, &info.name);
                 rep.diags.push(
                     src.error(ex.then_span, format!("this example was rejected: {msg}"), fix)
                         .note(&input),
@@ -652,6 +678,27 @@ impl<'a> Runner<'a> {
                     false
                 }
             };
+        }
+        if let Some(why) = want {
+            // No input may get through or be turned away inside, and one must be rejected for this reason.
+            if seen_want && wrong.is_none() {
+                return true;
+            }
+            let (code, input) = wrong.or(other).unwrap_or_default();
+            let got = match codegen::decode_req(code) {
+                Some((o, k)) => format!("it was rejected because {}", quote_reason(&codegen::req_reason(p, o, k))),
+                None if code != 0 => rejection_reason(p, code, &info.name).0,
+                None => "no input was rejected".to_string(),
+            };
+            rep.diags.push(
+                src.error(
+                    ex.then_span,
+                    format!("example expects rejected because \"{why}\", but {got}"),
+                    format!("change the `given` lines so the `requires` that says \"{why}\" is the one that fails"),
+                )
+                .note(&input),
+            );
+            return false;
         }
         if expect_reject {
             let Some((args, mocks)) = candidate else { return true };
@@ -787,7 +834,16 @@ fn collect_ports(p: &Program, op: OpId, out: &mut Vec<PortOpId>, seen: &mut Vec<
 }
 
 /// Why a call was rejected though its own `requires` held. See `codegen::REJ_*`.
-fn rejection_reason(code: i64, name: &str) -> (String, String) {
+/// A `because` reason in quotes; a reason made from the line itself is already in backticks.
+fn quote_reason(r: &str) -> String {
+    if r.starts_with('`') {
+        r.to_string()
+    } else {
+        format!("\"{r}\"")
+    }
+}
+
+fn rejection_reason(p: &Program, code: i64, name: &str) -> (String, String) {
     match code {
         codegen::REJ_DIV_ZERO => (
             format!("{name} divides by zero on an input that meets every `requires`"),
@@ -797,10 +853,20 @@ fn rejection_reason(code: i64, name: &str) -> (String, String) {
             format!("{name} adds to a list that is already full"),
             "add a `requires` line that checks `count of` the list is below its maximum".into(),
         ),
-        _ => (
-            format!("{name} was rejected by a call inside it, though every `requires` held"),
-            "add the inner call's `requires` to this operation's `requires`".into(),
-        ),
+        _ => match codegen::decode_req(code) {
+            Some((inner, k)) => (
+                format!(
+                    "{name} was rejected inside by {}: {}, though every `requires` of {name} held",
+                    p.ops[inner].name,
+                    codegen::req_reason(p, inner, k)
+                ),
+                "add the inner call's `requires` to this operation's `requires`".into(),
+            ),
+            None => (
+                format!("{name} was rejected by a call inside it, though every `requires` held"),
+                "add the inner call's `requires` to this operation's `requires`".into(),
+            ),
+        },
     }
 }
 

@@ -842,6 +842,7 @@ impl Ck {
                     writes,
                     expects,
                     requires: vec![],
+                    because: vec![],
                     ensures: vec![],
                     examples: vec![],
                     body: vec![],
@@ -882,15 +883,17 @@ impl Ck {
                 callees: vec![],
             };
             let mut requires = Vec::new();
+            let mut because = Vec::new();
             let mut ensures = Vec::new();
             let mut examples = Vec::new();
             let mut body = Vec::new();
             for l in &ast_op.lines {
                 match l {
-                    OpLine::Requires(e, sp) => {
+                    OpLine::Requires(e, why, sp) => {
                         t.reset(Where::Requires);
                         if let Ok(x) = t.bool_expr(e) {
                             requires.push((x, *sp));
+                            because.push(why.clone());
                         }
                     }
                     OpLine::Ensures(e, sp) => {
@@ -922,6 +925,7 @@ impl Ck {
             self.diags.append(&mut diags);
             let op = &mut self.p.ops[id];
             op.requires = requires;
+            op.because = because;
             op.ensures = ensures;
             op.examples = examples;
             op.body = body;
@@ -2074,9 +2078,40 @@ impl<'a> Typer<'a> {
         if let Some(r) = op.returns.clone() {
             self.scope.push(("result".into(), r));
         }
-        let then = match &ex.then {
-            Then::Rejected => None,
-            Then::Holds(e) => Some(self.bool_expr(e)?),
+        let (then, rejected_because) = match &ex.then {
+            Then::Rejected(None) => (None, None),
+            Then::Rejected(Some(why)) => {
+                let reasons: Vec<String> = self.p.mods[self.m]
+                    .ast
+                    .items
+                    .iter()
+                    .filter_map(|i| match i {
+                        Item::Op(o) if o.name.text == op.name => Some(o),
+                        _ => None,
+                    })
+                    .flat_map(|o| o.lines.iter())
+                    .filter_map(|l| match l {
+                        OpLine::Requires(_, Some(r), _) => Some(r.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !reasons.contains(why) {
+                    let fix = match closest(why, reasons.iter().map(|r| r.as_str())) {
+                        Some(r) => format!("change the reason to \"{r}\""),
+                        None if reasons.is_empty() => {
+                            format!("add `because \"{why}\"` to the `requires` line this example breaks")
+                        }
+                        None => format!("use one of the reasons {} gives: \"{}\"", op.name, reasons.join("\", \"")),
+                    };
+                    return self.err(
+                        ex.then_span,
+                        format!("no `requires` of {} gives the reason \"{why}\"", op.name),
+                        fix,
+                    );
+                }
+                (None, Some(why.clone()))
+            }
+            Then::Holds(e) => (Some(self.bool_expr(e)?), None),
         };
         Ok(ExampleInfo {
             name: ex.name.clone(),
@@ -2084,6 +2119,7 @@ impl<'a> Typer<'a> {
             givens,
             args: vals,
             then,
+            rejected_because,
             then_span: ex.then_span,
         })
     }

@@ -154,7 +154,17 @@ async function ensureTables(env) {
   await env.DB.batch(tables.map((t) => env.DB.prepare(`CREATE TABLE IF NOT EXISTS "${t}" (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)));
 }
 
-const REASONS = { 1: "a requires line did not hold", 2: "division by zero", 3: "a list is full" };
+const REASONS = { 2: "division by zero", 3: "a list is full" };
+
+// A failed `requires` line flags 2^32 + operation * 2^16 + line, so the caller hears which rule said no.
+function reasonFor(code) {
+  if (code >= 2 ** 32) {
+    const op = schema.ops[Math.floor(code / 65536) % 65536];
+    const why = op && op.requires[code % 65536];
+    if (why) return why;
+  }
+  return REASONS[code] || "rejected";
+}
 
 async function run(op, input, env) {
   const fetched = new Map();
@@ -217,7 +227,7 @@ async function run(op, input, env) {
       throw e;
     }
     const rejected = Number(inst.exports.rejected());
-    if (rejected !== 0) return json(422, { rejected: true, reason: REASONS[rejected] || "rejected" });
+    if (rejected !== 0) return json(422, { rejected: true, reason: reasonFor(rejected) });
     if (op.kind === "query") return json(200, { result: codec.decode(op.returns, out) });
     if (writes.length > 0) {
       await env.DB.batch(

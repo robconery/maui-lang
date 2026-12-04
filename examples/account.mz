@@ -23,7 +23,7 @@ query can_withdraw amount is Money, from: account
 command deposit amount is Money, to: account
   writes Ledger
   requires amount > 0
-  requires account.status == open
+  requires account.status == open because "the account is frozen"
   ensures  account.balance == before.balance + amount
   example
     given account.balance == 100
@@ -32,14 +32,14 @@ command deposit amount is Money, to: account
   example frozen account
     given account.status == frozen
     deposit 50, to: account
-    then rejected
+    then rejected because "the account is frozen"
   does
     Ledger.save account with balance: account.balance + amount
 
 command withdraw amount is Money, from: account
   writes Ledger
   expects 2000 a day
-  requires can_withdraw amount, from: account
+  requires can_withdraw amount, from: account because "there is not enough money"
   ensures  account.balance == before.balance - amount
   ensures  account.balance >= 0
   example
@@ -49,6 +49,6 @@ command withdraw amount is Money, from: account
   example overdraft
     given account.balance == 100
     withdraw 500, from: account
-    then rejected
+    then rejected because "there is not enough money"
   does
     Ledger.save account with balance: account.balance - amount

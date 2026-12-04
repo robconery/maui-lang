@@ -24,8 +24,8 @@ pub const AFTER: u32 = 16;
 pub const AFTER_SLOTS: u32 = 32;
 pub const DATA: u32 = AFTER + AFTER_SLOTS * 8;
 
-/// Values of the `rejected` flag: a `requires` failed, a division by zero, or `plus` on a full list.
-pub const REJ_REQUIRES: i64 = 1;
+/// Values of the `rejected` flag: a division by zero, or `plus` on a full list.
+/// A failed `requires` sets `req_code` instead, so the reason can name the line.
 pub const REJ_DIV_ZERO: i64 = 2;
 pub const REJ_LIST_FULL: i64 = 3;
 
@@ -48,6 +48,33 @@ const R_COUNT: u32 = 8;
 /// Code for an `ensures` failure: which operation and which line.
 pub fn ens_code(op: OpId, idx: usize) -> i64 {
     ((op as i64) << 16) | (idx as i64 + 1)
+}
+
+/// The `rejected` flag for `requires` line `idx` of an operation.
+pub fn req_code(op: OpId, idx: usize) -> i64 {
+    (1 << 32) | ((op as i64) << 16) | idx as i64
+}
+
+/// The operation and `requires` line a `rejected` flag names, if it names one.
+pub fn decode_req(code: i64) -> Option<(OpId, usize)> {
+    (code >> 32 == 1).then_some((((code >> 16) & 0xffff) as usize, (code & 0xffff) as usize))
+}
+
+/// What a caller is told when `requires` line `idx` rejects a call: its `because`
+/// reason, or the line itself.
+pub fn req_reason(p: &Program, op: OpId, idx: usize) -> String {
+    let info = &p.ops[op];
+    if let Some(Some(why)) = info.because.get(idx) {
+        return why.clone();
+    }
+    let line = info.requires.get(idx).map(|(_, sp)| sp.line).unwrap_or(0);
+    let text = p.mods[info.module]
+        .src
+        .lines
+        .get(line.wrapping_sub(1))
+        .map(|l| l.trim())
+        .unwrap_or("requires");
+    format!("`{text}` did not hold")
 }
 
 pub fn decode_ens(code: i64) -> (OpId, usize) {
@@ -467,9 +494,9 @@ impl<'a> Gen<'a> {
                 fx.saved = Some(s);
             }
         }
-        for (r, _) in &op.requires {
+        for (k, (r, _)) in op.requires.iter().enumerate() {
             self.ex(&mut fx, r);
-            fx.f.op(I64_EQZ).if_().i64c(REJ_REQUIRES).gset(G_REJ).i64c(0).ret().end();
+            fx.f.op(I64_EQZ).if_().i64c(req_code(id, k)).gset(G_REJ).i64c(0).ret().end();
         }
         let result = fx.f.local();
         match op.kind {

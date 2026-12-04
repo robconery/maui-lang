@@ -1277,3 +1277,43 @@ fn typo_fixes_only_suggest_what_fits() {
         .unwrap();
     assert!(!hit.fix.contains("`Transfer`"), "{hit}");
 }
+
+#[test]
+fn because_errors() {
+    err1(
+        &base("  requires amount > 0", "  requires amount > 0 because"),
+        "`because` needs a reason in double quotes",
+        "write it as `because \"there is nothing to withdraw\"`",
+    );
+    err1(
+        &base(
+            "  requires amount > 0",
+            "  requires amount > 0\n  ensures  amount > 0 because \"why\"",
+        ),
+        "only `requires` takes `because`",
+        "remove `because ...` from this `ensures` line",
+    );
+    let reasoned = base("  requires amount > 0", "  requires amount > 0 because \"nothing to deposit\"");
+    let reasoned = reasoned.replace(
+        "    then account.balance == 150\n",
+        "    then account.balance == 150\n  example nothing\n    deposit 0, to: account\n    then rejected because \"nothing to depsoit\"\n",
+    );
+    err1(
+        &reasoned,
+        "no `requires` of deposit gives the reason \"nothing to depsoit\"",
+        "change the reason to \"nothing to deposit\"",
+    );
+    err1(
+        &reasoned.replace("because \"nothing to depsoit\"", "because \"the moon is full\""),
+        "no `requires` of deposit gives the reason \"the moon is full\"",
+        "use one of the reasons deposit gives: \"nothing to deposit\"",
+    );
+    err1(
+        &base(
+            "    then account.balance == 150\n",
+            "    then account.balance == 150\n  example nothing\n    deposit 0, to: account\n    then rejected because \"zero\"\n",
+        ),
+        "no `requires` of deposit gives the reason \"zero\"",
+        "add `because \"zero\"` to the `requires` line this example breaks",
+    );
+}

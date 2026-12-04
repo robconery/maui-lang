@@ -15,9 +15,9 @@ command send transfer, from: source is Account, to: target is Account
   requires transfer.status == pending
   requires source.id == transfer.source_id
   requires target.id == transfer.target_id
-  requires source.id != target.id
+  requires source.id != target.id because "an account can't send to itself"
   requires target.status == open
-  requires Account.can_withdraw transfer.amount, from: source
+  requires Account.can_withdraw transfer.amount, from: source because "the source account can't cover it"
   ensures  transfer.status == sent
   example
     given transfer.amount == 30
@@ -28,12 +28,12 @@ command send transfer, from: source is Account, to: target is Account
   example same account on both sides
     given source.id == target.id
     send transfer, from: source, to: target
-    then rejected
+    then rejected because "an account can't send to itself"
   example not enough money
     given transfer.amount == 500
     given source.balance == 100
     send transfer, from: source, to: target
-    then rejected
+    then rejected because "the source account can't cover it"
   does
     Account.withdraw transfer.amount, from: source
     Account.deposit transfer.amount, to: target

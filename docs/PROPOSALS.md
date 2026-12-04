@@ -21,10 +21,10 @@ SPEC.md is unchanged. These are the changes step 1 needs it to absorb, one reaso
 
 ## Delight and readability (December 2026)
 
-Ideas from a review aimed at making Maui pleasant to read and write. None of these are built; each needs Rob's call because it changes the language or the spec.
+Ideas from a review aimed at making Maui pleasant to read and write. Rob said go on December 4, 2026; the first two are built and in the reference, the rest are still ideas. SPEC.md needs `because` added to its keyword table.
 
-- **Add `because` to `requires`:** `requires amount > 0 because "there is nothing to withdraw"`. A rejection today says only that a contract failed; the reason would reach the Worker's JSON response and the example failure text, so people and agents see why in plain words.
-- **Let `then rejected` name the rule:** `then rejected by can_withdraw`. An example that expects a rejection passes today if any `requires` fails, so it can pass for the wrong reason.
+- **Built: add `because` to `requires`:** `requires amount > 0 because "there is nothing to withdraw"`. A rejection today says only that a contract failed; the reason would reach the Worker's JSON response and the example failure text, so people and agents see why in plain words.
+- **Built: let `then rejected` name the rule.** Written `then rejected because "there is not enough money"` rather than the proposed `then rejected by can_withdraw`: it reuses the one new keyword, and a `requires` line need not call a query to be named. An example that expects a rejection used to pass if any `requires` failed, so it could pass for the wrong reason.
 - **Add `maui fmt`:** the spec says a built-in formatter enforces one way to write each thing, but no command runs it. `maui check` could also report a file that isn't formatted, with `fix: run maui fmt`.
 - **Show `!` in the `maui read` margin:** the budget report already uses `!` for warnings, but a line with an owned-type or cohesion warning shows a blank margin. One more mark keeps the page honest about what the compiler noticed.
 - **Call `maui new` projects "hello" by default:** `maui new` with no name could make `hello/`, so the first command a newcomer types always works.
