@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use syntax::ast::{self, BinOp, CallTarget, Expr, ExprKind, HeaderItem, Item, OpKind, OpLine, Stmt, Then, TypeDef, TypeExpr};
-use syntax::{parse, Diag, Source, Span};
+use syntax::{closest, parse, Diag, Source, Span};
 
 use crate::ir::*;
 
@@ -1319,11 +1319,29 @@ impl<'a> Typer<'a> {
                     .collect();
                 match hits.as_slice() {
                     [(c, i)] => Ok(self.mk(K::Case(*i as u32), Ty::Choice(*c), span)),
-                    [] => self.err(
-                        span,
-                        format!("`{n}` is not defined here"),
-                        format!("declare `{n}` as a parameter or with `let {n} = ...`"),
-                    ),
+                    [] => {
+                        let m = self.m;
+                        let near = closest(
+                            n,
+                            self.scope
+                                .iter()
+                                .map(|(x, _)| x.as_str())
+                                // Only operations that work as a bare value: queries with no parameters.
+                                .chain(
+                                    self.p
+                                        .ops
+                                        .iter()
+                                        .filter(|o| o.module == m && o.kind == OpKind::Query && o.params.is_empty())
+                                        .map(|o| o.name.as_str()),
+                                ),
+                        )
+                        .map(str::to_string);
+                        let fix = match near {
+                            Some(k) => format!("change it to `{k}`, or declare `{n}` as a parameter or with `let {n} = ...`"),
+                            None => format!("declare `{n}` as a parameter or with `let {n} = ...`"),
+                        };
+                        self.err(span, format!("`{n}` is not defined here"), fix)
+                    }
                     _ => self.err(
                         span,
                         format!("`{n}` is a case of more than one type"),
@@ -1349,7 +1367,10 @@ impl<'a> Typer<'a> {
                             None => {
                                 let names: Vec<&str> = fs.iter().map(|(n, _)| n.as_str()).collect();
                                 let tn = self.p.types[*id].name.clone();
-                                let fix = format!("use one of its fields: {}", names.join(", "));
+                                let fix = match closest(&f.text, names.iter().copied()) {
+                                    Some(k) => format!("change `{}` to `{k}`; its fields are {}", f.text, names.join(", ")),
+                                    None => format!("use one of its fields: {}", names.join(", ")),
+                                };
                                 self.err(f.span, format!("{tn} has no field `{}`", f.text), fix)
                             }
                         }
@@ -1684,24 +1705,41 @@ impl<'a> Typer<'a> {
                     }
                     (id, n.clone())
                 } else {
-                    return self.err(
-                        span,
-                        format!("{cap} is not a declared port or a module"),
-                        format!(
-                            "declare `port {cap}` in the module header, or add {} to the project",
+                    let known: Vec<&str> = self.p.mods[me]
+                        .ports
+                        .iter()
+                        .map(|p| p.name.as_str())
+                        .chain(self.p.mods[me].uses.iter().map(|u| self.p.mods[*u].name.as_str()))
+                        .chain(std::iter::once(self.p.mods[me].name.as_str()))
+                        .collect();
+                    let fix = match closest(cap, known) {
+                        Some(k) => format!("change `{cap}` to `{k}`, or declare `port {cap}` in the module header"),
+                        None => format!(
+                            "declare `port {cap}` in the module header, or add {}.mz to the project",
                             cap.to_lowercase()
                         ),
-                    );
+                    };
+                    return self.err(span, format!("{cap} is not a declared port or a module"), fix);
                 }
             }
         };
         let Some(callee) = self.p.ops.iter().position(|o| o.module == callee_mod && o.name == name) else {
             let mn = self.p.mods[callee_mod].name.clone();
-            return self.err(
-                span,
-                format!("{mn} has no operation named `{name}`"),
-                "check the spelling, or declare it with `query` or `command`",
+            // Offer a command only where a command may be called: a command's body.
+            let commands_ok = self.opi().kind == OpKind::Command && matches!(self.wh, Where::Body);
+            let near = closest(
+                &name,
+                self.p
+                    .ops
+                    .iter()
+                    .filter(|o| o.module == callee_mod && (commands_ok || o.kind == OpKind::Query))
+                    .map(|o| o.name.as_str()),
             );
+            let fix = match near {
+                Some(k) => format!("change `{name}` to `{k}`, or declare it with `query` or `command`"),
+                None => "check the spelling, or declare it with `query` or `command`".to_string(),
+            };
+            return self.err(span, format!("{mn} has no operation named `{name}`"), fix);
         };
         let shown = match target {
             CallTarget::Local(n) => n.clone(),

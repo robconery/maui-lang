@@ -126,3 +126,54 @@ fn articles(s: &str) -> String {
     out.push_str(rest);
     out
 }
+
+/// The candidate closest to a misspelled word, if one is close enough to be a likely typo.
+/// Used for "did you mean" fixes, so an agent can correct the line without guessing.
+pub fn closest<'a>(word: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let limit = (word.chars().count() / 3).max(1);
+    candidates
+        .into_iter()
+        .filter(|c| *c != word)
+        .map(|c| (distance(word, c), c))
+        // A word that is the start of a candidate counts too: `do` for `does`.
+        .filter(|(d, c)| *d <= limit || (word.len() >= 2 && c.starts_with(word)))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+/// Edit distance, counting a swap of two neighbouring letters as one edit.
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    d[0] = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closest;
+
+    #[test]
+    fn closest_finds_typos_and_ignores_strangers() {
+        let words = ["requires", "ensures", "example", "does"];
+        assert_eq!(closest("require", words), Some("requires"));
+        assert_eq!(closest("ensrues", words), Some("ensures"));
+        assert_eq!(closest("do", words), Some("does"));
+        assert_eq!(closest("hello", words), None);
+        assert_eq!(closest("does", words), None);
+    }
+}

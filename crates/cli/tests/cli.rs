@@ -94,6 +94,10 @@ fn new_project_passes_check() {
     let (ok, out) = maui(&dir.join("counter"), &["check"]);
     assert!(ok, "a new project must pass check:\n{out}");
     assert!(!out.contains("warning:"), "{out}");
+    assert!(
+        out.trim_end().ends_with("0 warnings. Maui approves."),
+        "a new project gets full approval:\n{out}"
+    );
     let (ok, out) = maui(&dir, &["new", "counter"]);
     assert!(!ok);
     assert!(out.contains("counter already exists") && out.contains("fix: "), "{out}");
@@ -126,4 +130,38 @@ fn read_shows_margin_marks() {
     assert!(ok, "{out}");
     assert!(out.contains("~   ensures") || out.contains("~   requires"), "{out}");
     assert!(out.contains("✓   example"), "{out}");
+}
+
+#[test]
+fn a_mistyped_command_gets_a_suggestion() {
+    let (ok, out) = maui(&root(), &["chekc"]);
+    assert!(!ok);
+    assert!(out.contains("error: unknown command `chekc`"), "{out}");
+    assert!(out.trim_end().ends_with("fix: did you mean `maui check`?"), "{out}");
+    let (ok, out) = maui(&root(), &["fetch"]);
+    assert!(!ok);
+    assert!(
+        out.trim_end().ends_with("fix: run one of: new, check, read, deploy, teach, ship"),
+        "{out}"
+    );
+    let (ok, out) = maui(&root(), &["ship", "hello"]);
+    assert!(!ok);
+    assert!(
+        out.trim_end()
+            .ends_with("fix: commit with git for now; ship arrives in build step 9"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_clean_check_ends_with_approval() {
+    let (ok, out) = maui(&root(), &["check", "examples"]);
+    assert!(ok, "{out}");
+    // The examples leave some operations without `expects`, so the dog has notes.
+    assert!(
+        out.trim_end().ends_with("0 warnings, 11 budget warnings. Maui approves, mostly."),
+        "{out}"
+    );
+    assert!(out.contains("no examples, 100 generated inputs"), "{out}");
+    assert!(out.contains("1 of 1 example, 100 generated inputs"), "{out}");
 }

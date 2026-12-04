@@ -15,7 +15,9 @@ const DEFAULT_LIMITS: &str = include_str!("../../../targets/cloudflare-free.limi
 const LIMITS_FILE: &str = "targets/cloudflare-free.limits";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const USAGE: &str = "maui: a language for agents, read by people
+const USAGE: &str = "  ▲   ▲
+ ( -ᴥ- )   maui: a language for agents, read by people
+           named for a French bulldog who approves of very little
 
   maui new NAME        create a project that already deploys
   maui check [PATH]    parse, run every check, print the margin marks and the budget
@@ -23,7 +25,11 @@ const USAGE: &str = "maui: a language for agents, read by people
   maui deploy [PATH]   compile and deploy to Cloudflare Workers
   maui teach [PATH]    write the language reference into the agent's instructions file
   maui ship MESSAGE    record a change (not built yet)
+
+Start with `maui new hello`, then `maui check` inside it.
 ";
+
+const COMMANDS: [&str; 6] = ["new", "check", "read", "deploy", "teach", "ship"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,14 +47,18 @@ fn main() -> ExitCode {
             None => Err("maui new needs a project name\n  fix: run `maui new counter`".into()),
         },
         "teach" => cmd_teach(arg.unwrap_or(".")),
-        "ship" => Err("maui ship is not built yet\n  fix: commit with git for now; ship arrives in build step 9".into()),
+        "ship" => Err(
+            "maui ship is not built yet; it's still being house-trained\n  fix: commit with git for now; ship arrives in build step 9"
+                .into(),
+        ),
         "" | "help" | "--help" | "-h" => {
             print!("{USAGE}");
             Ok(true)
         }
-        other => Err(format!(
-            "unknown command `{other}`\n  fix: run one of: new, check, read, deploy, teach, ship"
-        )),
+        other => Err(match syntax::closest(other, COMMANDS) {
+            Some(c) => format!("unknown command `{other}`\n  fix: did you mean `maui {c}`?"),
+            None => format!("unknown command `{other}`\n  fix: run one of: {}", COMMANDS.join(", ")),
+        }),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -323,7 +333,7 @@ fn cmd_check(path: &str) -> Result<bool, String> {
                 let gen = rep.map(|r| r.generated).unwrap_or(0);
                 println!("  {:ow$}{}", p.ops[o.op].name, budget::io_text(o.io));
                 println!("  {:ow$}{}", "", budget::cpu_text(o));
-                println!("  {:ow$}{ex} of {total} examples, {gen} generated inputs", "");
+                println!("  {:ow$}{}", "", tests_text(ex, total, gen));
             }
         }
     }
@@ -351,18 +361,45 @@ fn cmd_check(path: &str) -> Result<bool, String> {
             .map(|b| b.lines.iter().filter(|l| l.mark == budget::Mark::Fail).count())
             .unwrap_or(0);
     let warnings = run.checked.diags.iter().filter(|d| !d.is_error()).count();
+    // A `!` in the budget is a warning too; the dog notices.
+    let budget_warnings = run
+        .budget
+        .as_ref()
+        .map(|b| b.lines.iter().filter(|l| l.mark == budget::Mark::Warn).count())
+        .unwrap_or(0);
     println!();
     if errors > 0 {
         println!("{errors} error{}, {warnings} warning{}", plural(errors), plural(warnings));
     } else {
         println!(
-            "ok: {} modules, {} operations, {warnings} warning{}",
+            "ok: {} module{}, {} operation{}, {warnings} warning{}{}. {}",
             p.mods.len(),
+            plural(p.mods.len()),
             p.ops.len(),
-            plural(warnings)
+            plural(p.ops.len()),
+            plural(warnings),
+            match budget_warnings {
+                0 => String::new(),
+                n => format!(", {n} budget warning{}", plural(n)),
+            },
+            if warnings == 0 && budget_warnings == 0 {
+                "Maui approves."
+            } else {
+                "Maui approves, mostly."
+            }
         );
     }
     Ok(!run.errors())
+}
+
+/// How an operation's examples and generated inputs went, as `check` shows it.
+fn tests_text(passed: usize, total: usize, generated: usize) -> String {
+    let examples = match total {
+        0 => "no examples".to_string(),
+        1 => format!("{passed} of 1 example"),
+        _ => format!("{passed} of {total} examples"),
+    };
+    format!("{examples}, {generated} generated input{}", plural(generated))
 }
 
 fn plural(n: usize) -> &'static str {
@@ -499,7 +536,7 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
         .split_whitespace()
         .find(|w| w.starts_with("https://") && w.contains("workers.dev"))
         .unwrap_or("(see wrangler output above)");
-    println!("\nlive at {url}\n");
+    println!("\nlive at {url}\nMaui is on the internet now, for free.\n");
     if let Some(b) = &run.budget {
         print!("{}", budget::render(p, b));
     }
@@ -565,11 +602,13 @@ fn cmd_new(name: &str) -> Result<bool, String> {
 query lookup id
   returns {module} or none
   reads {port}
+  expects 1000 a day
   does
     {port}.find id
 
 command add amount is Int, to: {snake}
   writes {port}
+  expects 1000 a day
   requires amount > 0
   ensures  {snake}.count == before.count + amount
   example
@@ -586,7 +625,9 @@ command add amount is Int, to: {snake}
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(format!("{snake}.mz")), text).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(".gitignore"), ".maui/\n").map_err(|e| e.to_string())?;
-    println!("created {name}/{snake}.mz\n\nnext:\n  cd {name}\n  maui check\n  maui deploy");
+    println!(
+        "created {name}/{snake}.mz: one module, two examples, all passing\n\nnext:\n  cd {name}\n  maui check     see the margin marks and the free plan budget\n  maui deploy    put it on Cloudflare Workers"
+    );
     Ok(true)
 }
 
@@ -612,6 +653,9 @@ fn cmd_teach(path: &str) -> Result<bool, String> {
         _ => format!("{}\n\n{block}", existing.trim_end()),
     };
     std::fs::write(&target, updated).map_err(|e| format!("can't write {}: {e}", target.display()))?;
-    println!("wrote the Maui reference into {}", target.display());
+    println!(
+        "wrote the Maui reference into {}\nyour agent has the whole language on one page now; `maui check` will tell it what it got wrong",
+        target.display()
+    );
     Ok(true)
 }

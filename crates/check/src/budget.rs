@@ -473,7 +473,39 @@ pub fn render(p: &Program, r: &Report) -> String {
     let mut out = String::new();
     let label_w = r.lines.iter().map(|l| l.label.len()).max().unwrap_or(0).max(7) + 2;
     out.push_str("Free plan budget\n");
-    for l in &r.lines {
+    // Operations with no `expects` that share a cap read as one line, not a wall of warnings.
+    let same = |a: &Line, b: &Line| a.label == b.label && capped(a).map(|x| x.1) == capped(b).map(|x| x.1);
+    for (i, l) in r.lines.iter().enumerate() {
+        let group: Vec<&str> = match capped(l) {
+            Some(_) => r
+                .lines
+                .iter()
+                .filter(|m| capped(m).is_some() && same(l, m))
+                .filter_map(|m| capped(m).map(|x| x.0))
+                .collect(),
+            None => vec![],
+        };
+        if group.len() > 1 {
+            if r.lines[..i].iter().any(|m| capped(m).is_some() && same(l, m)) {
+                continue;
+            }
+            let cap = capped(l).map(|x| x.1).unwrap_or_default();
+            let pad = " ".repeat(label_w + 2);
+            out.push_str(&format!(
+                "{} {:label_w$}{} operations cap at {cap} calls a day\n",
+                l.mark.glyph(),
+                l.label,
+                group.len()
+            ));
+            for chunk in wrap_names(&group, 72 - label_w) {
+                out.push_str(&format!("{pad}{chunk}\n"));
+            }
+            out.push_str(&format!(
+                "  {:label_w$}fix: declare `expects N a day` on each to turn this into pass or fail\n",
+                ""
+            ));
+            continue;
+        }
         out.push_str(&format!("{} {:label_w$}{}\n", l.mark.glyph(), l.label, l.text));
         if let Some(f) = &l.fix {
             out.push_str(&format!("  {:label_w$}fix: {f}\n", ""));
@@ -481,6 +513,28 @@ pub fn render(p: &Program, r: &Report) -> String {
     }
     let _ = p;
     out
+}
+
+/// An unbounded warning: the operation and its daily cap.
+fn capped(l: &Line) -> Option<(&str, &str)> {
+    if l.mark != Mark::Warn {
+        return None;
+    }
+    l.text.strip_suffix(" calls a day")?.split_once(" caps at ")
+}
+
+/// Comma-separated names, broken into lines no wider than `width`.
+fn wrap_names(names: &[&str], width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for (k, n) in names.iter().enumerate() {
+        let piece = if k + 1 < names.len() { format!("{n}, ") } else { n.to_string() };
+        let cur = lines.last_mut().unwrap();
+        if !cur.is_empty() && cur.len() + piece.trim_end().len() > width {
+            lines.push(String::new());
+        }
+        lines.last_mut().unwrap().push_str(&piece);
+    }
+    lines.iter().map(|l| l.trim_end().to_string()).collect()
 }
 
 /// The most bytes a value of this type can take in WebAssembly memory. Text counts as 64 bytes.

@@ -32,6 +32,15 @@ A change is done when all five of those pass. A few rules the project holds to (
 - The language reference stays on one page. If a feature won't fit, that's a sign the feature is wrong.
 - Ask before adding a dependency. Fewer crates is better.
 
+## Maui's voice
+
+Maui is named after a little brown French bulldog, and the tool is allowed a bit of the dog's character. A few rules keep it useful:
+
+- Diagnostics stay plain. An error says what's wrong, points at the line and ends with one fix an agent can act on. No jokes inside an error, ever.
+- Personality lives at the edges: the help screen, the summary line at the end of `maui check`, `maui new`, `maui deploy` and the docs.
+- Output stays the same on every run. Agents read it, tests assert it, and a random quip breaks both.
+- When a mistake looks like a typo, name the word that was probably meant (``change `balanse` to `balance` ``). That's the friendliest thing a compiler can do.
+
 ## Code of conduct
 
 Be kind. The [Code of Conduct](CODE_OF_CONDUCT.md) applies everywhere the project lives.

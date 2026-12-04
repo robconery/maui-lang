@@ -2,7 +2,7 @@
 //! what the line is, and the indented lines beneath it are its block.
 
 use crate::ast::*;
-use crate::diag::{Diag, Source, Span};
+use crate::diag::{closest, Diag, Source, Span};
 use crate::lexer::{lex, Line, Node, Tok, T};
 
 /// Words that can never be used as a name.
@@ -103,10 +103,13 @@ pub fn parse(src: &Source) -> Result<Module, Vec<Diag>> {
                 "move this module into its own file",
             )),
             Some("actor") => errs.push(src.error(n.line.span(), "`actor` arrives in v1", "use a module with a storage port for now")),
-            _ => errs.push(src.error(
+            other => errs.push(src.error(
                 n.line.span(),
                 "a line at the left margin must start with `query` or `command`",
-                "indent this line under the operation it belongs to",
+                match other.and_then(|w| closest(w, ["query", "command"])) {
+                    Some(k) => format!("change `{}` to `{k}`", other.unwrap_or_default()),
+                    None => "indent this line under the operation it belongs to".into(),
+                },
             )),
         }
     }
@@ -229,10 +232,13 @@ fn parse_header_item(src: &Source, node: &Node) -> Result<HeaderItem, Vec<Diag>>
             format!("`{w}` is indented under the module header"),
             "move operations to the left margin",
         ))),
-        _ => Err(one(src.error(
+        other => Err(one(src.error(
             line.span(),
             "a module header line must start with `owns`, `uses`, `port` or `note`",
-            "move this line into an operation, or start it with one of those keywords",
+            match other.and_then(|w| closest(w, ["owns", "uses", "port", "note"])) {
+                Some(k) => format!("change `{}` to `{k}`", other.unwrap_or_default()),
+                None => "move this line into an operation, or start it with one of those keywords".into(),
+            },
         ))),
     }
 }
@@ -337,7 +343,10 @@ fn parse_op(src: &Source, node: &Node) -> Result<Op, Vec<Diag>> {
             errs.push(src.error(
                 c.line.span(),
                 format!("an operation line must start with one of: {}", OP_ORDER.join(", ")),
-                "put body lines under `does`, and start every other line with its keyword",
+                match closest(w, OP_ORDER.iter().copied()) {
+                    Some(k) => format!("change `{w}` to `{k}`"),
+                    None => "put body lines under `does`, and start every other line with its keyword".into(),
+                },
             ));
             continue;
         };

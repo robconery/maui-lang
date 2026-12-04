@@ -1214,3 +1214,66 @@ fn example_errors() {
         "given account.balance == 100",
     );
 }
+
+/// A likely typo gets a fix that names the word it was probably meant to be.
+#[test]
+fn typos_get_a_did_you_mean_fix() {
+    err1(
+        &format!("{BASE}\nquerry total account\n"),
+        "a line at the left margin must start with `query` or `command`",
+        "change `querry` to `query`",
+    );
+    err1(
+        &base("  port Ledger", "  use Money\n  port Ledger"),
+        "a module header line must start with `owns`, `uses`, `port` or `note`",
+        "change `use` to `uses`",
+    );
+    err1(
+        &base("  requires amount > 0", "  require amount > 0"),
+        "an operation line must start with one of",
+        "change `require` to `requires`",
+    );
+    err1(
+        &base("requires amount > 0", "requires amont > 0"),
+        "`amont` is not defined here",
+        "change it to `amount`",
+    );
+    err1(
+        &base("requires amount > 0", "requires account.balanse > 0"),
+        "Account has no field `balanse`",
+        "change `balanse` to `balance`; its fields are id, balance, status",
+    );
+    err1(
+        &base("Ledger.save account", "Ledgr.save account"),
+        "Ledgr is not a declared port or a module",
+        "change `Ledgr` to `Ledger`",
+    );
+    err1(
+        &base("requires amount > 0", "requires balanse_of account > 0"),
+        "Account has no operation named `balanse_of`",
+        "change `balanse_of` to `balance_of`",
+    );
+}
+
+/// A suggestion must be something that would be valid where the typo is.
+#[test]
+fn typo_fixes_only_suggest_what_fits() {
+    // A contract never calls a command, so `deposit` is not offered for `depositt`.
+    let d = run(&[("account.mz", &base("requires amount > 0", "requires depositt > 0"))]);
+    let hit = d.iter().find(|d| d.msg.contains("`depositt` is not defined here")).unwrap();
+    assert!(!hit.fix.contains("`deposit`"), "{hit}");
+    let d = run(&[("account.mz", &base("requires amount > 0", "requires deposite 1, to: account"))]);
+    let hit = d.iter().find(|d| d.msg.contains("no operation named `deposite`")).unwrap();
+    assert_eq!(hit.fix, "check the spelling, or declare it with `query` or `command`", "{hit}");
+    // A module that isn't in `uses` is not offered.
+    let other = "module Transfer\n  owns Transfer as Int\n\nquery same transfer\n  returns Transfer\n  does\n    transfer\n";
+    let d = run(&[
+        ("account.mz", &base("requires amount > 0", "requires Transfr.same 1 > 0")),
+        ("transfer.mz", other),
+    ]);
+    let hit = d
+        .iter()
+        .find(|d| d.msg.contains("Transfr is not a declared port or a module"))
+        .unwrap();
+    assert!(!hit.fix.contains("`Transfer`"), "{hit}");
+}

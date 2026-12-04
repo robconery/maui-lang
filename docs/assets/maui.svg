@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Maui, a little brown French bulldog</title>
+  <!-- bat ears -->
+  <path d="M60 120 C40 96 26 58 34 34 C42 12 74 16 96 46 C106 60 114 76 116 90 Z" fill="#8A5A3B"/>
+  <path d="M196 120 C216 96 230 58 222 34 C214 12 182 16 160 46 C150 60 142 76 140 90 Z" fill="#8A5A3B"/>
+  <path d="M66 104 C52 84 44 58 48 42 C54 28 74 34 88 54 C96 66 100 78 102 88 Z" fill="#E8A79A"/>
+  <path d="M190 104 C204 84 212 58 208 42 C202 28 182 34 168 54 C160 66 156 78 154 88 Z" fill="#E8A79A"/>
+  <!-- head: wide and square, with jowls -->
+  <path d="M128 70 C184 70 222 92 224 140 C226 176 210 204 180 214 C162 220 146 222 128 222 C110 222 94 220 76 214 C46 204 30 176 32 140 C34 92 72 70 128 70 Z" fill="#9C6644"/>
+  <!-- forehead blaze -->
+  <path d="M128 84 C136 84 141 98 141 120 L115 120 C115 98 120 84 128 84 Z" fill="#B07A52"/>
+  <!-- wrinkles -->
+  <path d="M104 104 Q128 92 152 104" fill="none" stroke="#6E4630" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M113 115 Q128 108 143 115" fill="none" stroke="#6E4630" stroke-width="3" stroke-linecap="round"/>
+  <!-- muzzle -->
+  <path d="M128 146 C150 140 182 148 184 174 C186 196 160 206 128 204 C96 206 70 196 72 174 C74 148 106 140 128 146 Z" fill="#D9AE85"/>
+  <!-- eyes, with the lids of a dog who has seen your code -->
+  <circle cx="86" cy="134" r="17" fill="#2A1A12"/>
+  <circle cx="170" cy="134" r="17" fill="#2A1A12"/>
+  <path d="M67 128 Q86 116 105 128 L105 118 L67 118 Z" fill="#9C6644"/>
+  <path d="M151 128 Q170 116 189 128 L189 118 L151 118 Z" fill="#9C6644"/>
+  <path d="M69 127 Q86 117 103 127" fill="none" stroke="#6E4630" stroke-width="3" stroke-linecap="round"/>
+  <path d="M153 127 Q170 117 187 127" fill="none" stroke="#6E4630" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="92" cy="132" r="5" fill="#FFFFFF"/>
+  <circle cx="176" cy="132" r="5" fill="#FFFFFF"/>
+  <circle cx="81" cy="142" r="2" fill="#FFFFFF" opacity="0.7"/>
+  <circle cx="165" cy="142" r="2" fill="#FFFFFF" opacity="0.7"/>
+  <!-- nose -->
+  <path d="M108 154 C108 143 148 143 148 154 C148 164 137 170 128 170 C119 170 108 164 108 154 Z" fill="#2A1A12"/>
+  <ellipse cx="120" cy="151" rx="6" ry="2.5" fill="#FFFFFF" opacity="0.35"/>
+  <!-- tongue and mouth -->
+  <path d="M118 182 C118 202 138 202 138 182 Z" fill="#E86F7E"/>
+  <path d="M128 186 L128 195" stroke="#C4505F" stroke-width="2" stroke-linecap="round"/>
+  <path d="M128 170 L128 180 M128 180 Q114 192 96 182 M128 180 Q142 192 160 182" fill="none" stroke="#2A1A12" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- collar and tag -->
+  <path d="M70 206 Q128 232 186 206 L190 218 Q128 248 66 218 Z" fill="#F38020"/>
+  <circle cx="128" cy="236" r="14" fill="#FFD166" stroke="#C98A10" stroke-width="2.5"/>
+  <path d="M121 236 L126 241 L136 230" fill="none" stroke="#2A1A12" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

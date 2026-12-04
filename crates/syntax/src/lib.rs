@@ -8,5 +8,5 @@ pub mod format;
 pub mod lexer;
 pub mod parser;
 
-pub use diag::{Diag, Level, Source, Span};
+pub use diag::{closest, Diag, Level, Source, Span};
 pub use parser::parse;

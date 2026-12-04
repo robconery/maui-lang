@@ -225,3 +225,20 @@ fn a_list_up_to_its_maximum_counts_toward_memory() {
     assert_eq!(m.mark, Mark::Fail, "{}", m.text);
     assert!(m.text.ends_with("limit is 64 MB per request (worst case)"), "{}", m.text);
 }
+
+#[test]
+fn render_groups_operations_that_share_a_cap() {
+    let text = COUNTER.replace("  expects EXPECTS a day\n", "").replace(
+        "command add",
+        "command bump amount is Int, to: counter\n  writes Counters\n  requires amount > 0\n  does\n    Counters.save counter with count: counter.count + amount\n\ncommand add",
+    );
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
+    assert!(!c.has_errors());
+    let p = c.program;
+    let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
+    let shown = budget::render(&p, &r);
+    assert!(shown.contains("! Writes    2 operations cap at 100,000 calls a day\n"), "{shown}");
+    assert!(shown.contains("            Counter.bump, Counter.add\n"), "{shown}");
+    assert!(shown.contains("fix: declare `expects N a day` on each"), "{shown}");
+    assert!(!shown.contains("Counter.add caps at"), "{shown}");
+}

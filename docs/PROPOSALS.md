@@ -18,3 +18,13 @@ SPEC.md is unchanged. These are the changes step 1 needs it to absorb, one reaso
 - **Name the tool `maui`.** Done December 4, 2026: SPEC.md and CLAUDE.md updated at Rob's request.
 - **Say how ports reach asynchronous storage.** The spec says ports compile to WebAssembly imports, but D1 is asynchronous; the build uses replay (QUESTIONS, compiler build, item 3).
 - **Add a calibration line to the limits file.** CPU is measured in instructions, and the spec's limits are in milliseconds, so the file needs `wasm_instructions_per_ms`.
+
+## Delight and readability (December 2026)
+
+Ideas from a review aimed at making Maui pleasant to read and write. None of these are built; each needs Rob's call because it changes the language or the spec.
+
+- **Add `because` to `requires`:** `requires amount > 0 because "there is nothing to withdraw"`. A rejection today says only that a contract failed; the reason would reach the Worker's JSON response and the example failure text, so people and agents see why in plain words.
+- **Let `then rejected` name the rule:** `then rejected by can_withdraw`. An example that expects a rejection passes today if any `requires` fails, so it can pass for the wrong reason.
+- **Add `maui fmt`:** the spec says a built-in formatter enforces one way to write each thing, but no command runs it. `maui check` could also report a file that isn't formatted, with `fix: run maui fmt`.
+- **Show `!` in the `maui read` margin:** the budget report already uses `!` for warnings, but a line with an owned-type or cohesion warning shows a blank margin. One more mark keeps the page honest about what the compiler noticed.
+- **Call `maui new` projects "hello" by default:** `maui new` with no name could make `hello/`, so the first command a newcomer types always works.

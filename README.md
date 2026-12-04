@@ -1,8 +1,12 @@
+<p align="center">
+  <img src="docs/assets/maui.svg" width="160" alt="Maui, a little brown French bulldog with bat ears, an orange collar and a tag with a check mark">
+</p>
+
 # Maui
 
 Maui is a small compiled language that AI agents write and people read. One file holds the architecture, the contract, the tests and what's been verified, top to bottom. The compiler rejects anything that breaks the declared architecture or the contract, compiles what passes straight to WebAssembly, and ships it to Cloudflare Workers on the free plan.
 
-It's named after my French bulldog, who also reads everything I write and approves of very little of it.
+It's named after my little brown French bulldog, who also reads everything I write and approves of very little of it. The compiler takes after the dog: it reads every line, it is hard to impress, and it only says `Maui approves.` when there is nothing left to warn about. Until then you get `Maui approves, mostly.`
 
 > **Status: v0, experimental.** The compiler builds, checks and runs everything below, and the Worker runs locally against D1. Nothing here is stable yet, and the syntax will change if agents struggle to write it.
 
@@ -72,7 +76,7 @@ There are no braces, no parentheses and no annotations. Every line is a keyword 
 | A module whose operations split into groups that share no types | Warning |
 | A Cloudflare daily limit that caps usage | Warning, or pass/fail with `expects` |
 
-Every error points at your source line and ends with a one-line fix, written for the agent as much as for you:
+Every error points at your source line and ends with a one-line fix, written for the agent as much as for you. When the mistake looks like a typo, the fix names the word you probably meant:
 
 ```
 error: query grow writes Store; a query never writes
@@ -81,6 +85,15 @@ error: query grow writes Store; a query never writes
 12 |   writes Store
    |          ^
    = fix: make it a command, or change `writes` to `reads`
+```
+
+```
+error: Account has no field `balanse`
+  --> examples/account.mz:42:20
+   |
+42 |   requires account.balanse > 0
+   |                    ^
+   = fix: change `balanse` to `balance`; its fields are id, balance, status
 ```
 
 ## The budget report
@@ -93,9 +106,13 @@ Free plan budget
 ✓ Queries   5 of 50 per request
 ✓ Memory    64 KiB of 128 MB per request (measured)
 ✓ Size      20 KiB of 64 MiB Worker
-! Writes    Account.deposit caps at 100,000 calls a day
-            fix: declare `expects N a day` on deposit to turn this into pass or fail
+! Writes    6 operations cap at 100,000 calls a day
+            Account.deposit, Invoice.add, Invoice.send, Invoice.pay,
+            Signup.register, Signup.confirm
+            fix: declare `expects N a day` on each to turn this into pass or fail
 ✓ Writes    Account.withdraw expects 2,000 of 100,000 calls a day
+
+ok: 5 modules, 15 operations, 0 warnings, 11 budget warnings. Maui approves, mostly.
 ```
 
 The limits live in [`targets/cloudflare-free.limits`](targets/cloudflare-free.limits), so when Cloudflare changes a number you edit a file, not the compiler.
