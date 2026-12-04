@@ -1,0 +1,17 @@
+.teller { max-width: 34rem; margin: 0 auto; padding: 3rem 1.25rem; }
+.teller h1 { font-size: 2rem; margin: 0 0 .5rem; letter-spacing: -.02em; }
+.teller h2 { font-size: 1rem; margin: 0; }
+.note { margin: 0 0 1.5rem; padding: .6rem .8rem; border-radius: 8px; background: #f1ece2; border-left: 3px solid #cfc6b5; }
+.note[data-tone="good"] { background: #eaf5ee; border-color: var(--ok); }
+.note[data-tone="bad"] { background: #fdecea; border-color: var(--coral); color: #8a2a20; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; display: grid; gap: 1.25rem; }
+.card form { display: grid; gap: .6rem; }
+.card form + form { border-top: 1px solid var(--line); padding-top: 1.25rem; }
+.card label { display: grid; gap: .25rem; font-size: .9rem; }
+.balance { display: grid; gap: .2rem; }
+.cents { font-size: 2.25rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.status { justify-self: start; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; padding: .15rem .45rem; border-radius: 99px; background: #eaf5ee; color: var(--ok); }
+.status[data-status="frozen"] { background: #e8eef7; color: #2d4f7c; }
+button.quiet { background: transparent; color: var(--teal); padding: 0; }
+.foot { color: var(--muted); font-size: .85rem; margin-top: 1.5rem; }
+.foot a { color: var(--teal); }

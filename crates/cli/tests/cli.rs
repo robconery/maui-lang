@@ -141,7 +141,8 @@ fn a_mistyped_command_gets_a_suggestion() {
     let (ok, out) = maui(&root(), &["fetch"]);
     assert!(!ok);
     assert!(
-        out.trim_end().ends_with("fix: run one of: new, check, read, deploy, teach, ship"),
+        out.trim_end()
+            .ends_with("fix: run one of: new, check, read, dev, deploy, teach, ship"),
         "{out}"
     );
     let (ok, out) = maui(&root(), &["ship", "hello"]);
@@ -164,4 +165,30 @@ fn a_clean_check_ends_with_approval() {
     );
     assert!(out.contains("no examples, 100 generated inputs"), "{out}");
     assert!(out.contains("1 of 1 example, 100 generated inputs"), "{out}");
+}
+
+#[test]
+fn the_teller_demo_checks_its_page() {
+    let (ok, out) = maui(&root(), &["check", "demo/teller"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("pages/index.html"), "{out}");
+    assert!(out.contains("✓ checked against the operations"), "{out}");
+}
+
+#[test]
+fn a_broken_page_fails_the_check() {
+    let d = scratch("broken-page");
+    for f in ["account.mz", "money.mz", "teller.mz"] {
+        std::fs::copy(root().join("demo/teller").join(f), d.join(f)).unwrap();
+    }
+    std::fs::create_dir_all(d.join("pages")).unwrap();
+    std::fs::write(d.join("pages/index.html"), "<form data-maui=\"account/lokup\"></form>\n").unwrap();
+    let (ok, out) = maui(&d, &["check", "."]);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("error: data-maui names `account/lokup`, which isn't an operation"),
+        "{out}"
+    );
+    assert!(out.contains("pages/index.html:1:7"), "{out}");
+    assert!(out.contains("= fix: did you mean `data-maui=\"account/lookup\"`?"), "{out}");
 }

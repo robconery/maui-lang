@@ -15,7 +15,7 @@ fn worker_files_for_the_examples() {
     }
     let c = check::check_sources(srcs);
     assert!(!c.has_errors());
-    let files = wasm::worker::build(&c.program, "examples", None);
+    let files = wasm::worker::build(&c.program, "examples", None, &[]);
 
     // Commands load their owned value from storage by key before the call.
     let schema = &files.schema;
@@ -35,16 +35,46 @@ fn worker_files_for_the_examples() {
         deposit.contains(r#""requires":["`requires amount > 0` did not hold","the account is frozen"]"#),
         "{deposit}"
     );
-    assert!(files.entry.contains("reason: reasonFor(rejected)"));
+    assert!(files.host.contains("reason: reasonFor(rejected)"));
     // The replay bound comes from the counted reads, not a fixed number.
-    assert!(files.entry.contains("const maxAttempts = op.reads + 1;"));
+    assert!(files.host.contains("const maxAttempts = op.reads + 1;"));
     assert!(wasmparser_magic(&files.wasm));
+
+    // The Worker serves a generated page with a form for every operation, and the files a
+    // presenter needs to run in the browser tab.
+    let paths: Vec<&str> = files.assets.iter().map(|a| a.path.as_str()).collect();
+    for p in [
+        "/index.html",
+        "/_maui/index.html",
+        "/maui.js",
+        "/maui.css",
+        "/_maui/host.js",
+        "/_maui/schema.json",
+        "/_maui/app.wasm",
+    ] {
+        assert!(paths.contains(&p), "{p} in {paths:?}");
+    }
+    let page = String::from_utf8(files.assets.iter().find(|a| a.path == "/index.html").unwrap().body.clone()).unwrap();
+    assert!(page.contains(r#"<form id="account-withdraw" class="maui-op" data-maui="account/withdraw" data-maui-kind="command""#));
+    assert!(page.contains(r#"<li data-maui-rule>there is not enough money</li>"#));
+    assert!(page.contains(r#"name="account.balance" data-maui-param="account.balance" data-maui-type="int""#));
+    assert!(files.assets_js.contains(r#""/_maui/app.wasm": ["application/wasm", "AGFzbQ"#));
+    assert!(files.assets_js.contains(r#", "base64"],"#));
+    assert!(files.entry.contains("export default createHost(wasmModule, schema, assets);"));
+
+    // A project's own page replaces the generated index; the generated one stays at /_maui/.
+    let mine = wasm::worker::build(&c.program, "examples", None, &[("index.html".into(), b"<p>mine</p>".to_vec())]);
+    let index = mine.assets.iter().find(|a| a.path == "/index.html").unwrap();
+    assert_eq!(index.body, b"<p>mine</p>");
+    assert!(mine.assets.iter().any(|a| a.path == "/_maui/index.html"));
 
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/worker-examples");
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(out.join("app.wasm"), &files.wasm).unwrap();
     std::fs::write(out.join("schema.json"), &files.schema).unwrap();
     std::fs::write(out.join("index.js"), &files.entry).unwrap();
+    std::fs::write(out.join("host.js"), &files.host).unwrap();
+    std::fs::write(out.join("assets.js"), &files.assets_js).unwrap();
     std::fs::write(out.join("wrangler.toml"), &files.wrangler).unwrap();
 }
 

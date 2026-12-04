@@ -78,3 +78,12 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 - **Install location:** `install.sh` installs to `~/.local/bin` with no options, since the spec names none. It always takes the latest release.
 - **Deploy outside macOS:** the keychain lookup uses macOS `security`, so `maui check` works everywhere but `maui deploy` only works on a Mac today. Linux and Windows need their own keychain lookup.
 - **No `--version`:** the spec names no flags, so the installer doesn't call one.
+
+## Questions from the UI prototype
+
+- **Where pages live:** `pages/` in the project root, served at the same paths. Only text files (HTML, CSS, JavaScript, JSON, SVG, text) for now, because the prototype puts them inside the Worker script. Images wait for Workers Static Assets.
+- **`GET /`** serves the page. The JSON list of operations moved to `GET /_maui/operations`. `POST /module/operation` is unchanged.
+- **Presenter queries run in the browser** through the same `host.js` and `app.wasm`, served at `/_maui/`. In the Worker bundle the WebAssembly is stored a second time, as base64 in `assets.js`, until pages move to Static Assets.
+- **`maui dev`** listens on the first free port from 8787 to 8799 on 127.0.0.1, since the spec names no flags. Operations run in the browser tab with localStorage standing in for D1, so a POST to the dev server answers 501 with a fix line.
+- **A `then` query may take `T or none`** where the operation answers with `T`.
+- **Presenter modules are also deployed** as routes, since they're ordinary modules. Harmless, since their queries are pure, but the budget counts them.

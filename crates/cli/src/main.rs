@@ -22,6 +22,7 @@ const USAGE: &str = "  ▲   ▲
   maui new NAME        create a project that already deploys
   maui check [PATH]    parse, run every check, print the margin marks and the budget
   maui read FILE       show a module with its margin marks
+  maui dev [PATH]      preview the app's pages in a browser, with no account and no Node
   maui deploy [PATH]   compile and deploy to Cloudflare Workers
   maui teach [PATH]    write the language reference into the agent's instructions file
   maui ship MESSAGE    record a change (not built yet)
@@ -29,7 +30,7 @@ const USAGE: &str = "  ▲   ▲
 Start with `maui new hello`, then `maui check` inside it.
 ";
 
-const COMMANDS: [&str; 6] = ["new", "check", "read", "deploy", "teach", "ship"];
+const COMMANDS: [&str; 7] = ["new", "check", "read", "dev", "deploy", "teach", "ship"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,6 +43,7 @@ fn main() -> ExitCode {
             None => Err("maui read needs a file\n  fix: run `maui read account.mz`".into()),
         },
         "deploy" => cmd_deploy(arg.unwrap_or(".")),
+        "dev" => cmd_dev(arg.unwrap_or(".")),
         "new" => match arg {
             Some(n) => cmd_new(n),
             None => Err("maui new needs a project name\n  fix: run `maui new counter`".into()),
@@ -273,9 +275,12 @@ fn full_check(project: &Project) -> Result<Run, String> {
         reports.insert(op, rep);
     }
     cache.save();
+    for page in page_sources(&project.root) {
+        runtime_diags.extend(check::view::check_page(p, &page));
+    }
     let lim = limits(&project.root)?;
-    let worker = wasm::worker::build(p, "app", None);
-    let worker_bytes = (worker.wasm.len() + worker.entry.len() + worker.schema.len()) as u64;
+    let worker = wasm::worker::build(p, "app", None, &read_pages(&project.root));
+    let worker_bytes = (worker.wasm.len() + worker.entry.len() + worker.host.len() + worker.assets_js.len() + worker.schema.len()) as u64;
     let memory_bytes = runner.memory_bytes();
     let report = budget::report(
         p,
@@ -335,6 +340,21 @@ fn cmd_check(path: &str) -> Result<bool, String> {
                 println!("  {:ow$}{}", "", budget::cpu_text(o));
                 println!("  {:ow$}{}", "", tests_text(ex, total, gen));
             }
+        }
+    }
+    if !run.checked.has_errors() {
+        for page in page_sources(&project.root) {
+            let name = page
+                .path
+                .strip_prefix(&format!("{}/", project.root.display()))
+                .unwrap_or(&page.path)
+                .to_string();
+            let mark = if bad_files.contains(&page.path.as_str()) {
+                "✗ failed"
+            } else {
+                "✓ checked against the operations"
+            };
+            println!("{name:width$}{mark}");
         }
     }
     // Parse failures leave modules out of the program; name their files.
@@ -513,7 +533,8 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let id_file = project.root.join(".maui").join("d1-id");
     let db_id = std::fs::read_to_string(&id_file).ok().map(|s| s.trim().to_string());
-    write_worker(p, &name, db_id.as_deref(), &dir)?;
+    let pages = read_pages(&project.root);
+    write_worker(p, &name, db_id.as_deref(), &dir, &pages)?;
     println!("built the Worker in {}", dir.display());
     let Some(token) = keychain_token() else {
         return Err(format!(
@@ -529,7 +550,7 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
             .find_map(|l| l.split_once("database_id").map(|(_, r)| r.trim_matches(|c: char| c == ' ' || c == '=' || c == '"' || c == ':' || c == ',').to_string()))
             .ok_or_else(|| format!("could not read the new D1 database id from wrangler\n{out}\n  fix: create it with `npx wrangler d1 create {name}` and put its id in {}", id_file.display()))?;
         std::fs::write(&id_file, &id).map_err(|e| e.to_string())?;
-        write_worker(p, &name, Some(&id), &dir)?;
+        write_worker(p, &name, Some(&id), &dir, &pages)?;
     }
     let out = wrangler(&dir, &token, &["deploy"])?;
     let url = out
@@ -543,12 +564,14 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-fn write_worker(p: &Program, name: &str, db: Option<&str>, dir: &Path) -> Result<(), String> {
-    let files = wasm::worker::build(p, name, db);
+fn write_worker(p: &Program, name: &str, db: Option<&str>, dir: &Path, pages: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let files = wasm::worker::build(p, name, db, pages);
     let w = |f: &str, b: &[u8]| std::fs::write(dir.join(f), b).map_err(|e| format!("can't write {f}: {e}"));
     w("app.wasm", &files.wasm)?;
     w("schema.json", files.schema.as_bytes())?;
     w("index.js", files.entry.as_bytes())?;
+    w("host.js", files.host.as_bytes())?;
+    w("assets.js", files.assets_js.as_bytes())?;
     w("wrangler.toml", files.wrangler.as_bytes())?;
     Ok(())
 }
@@ -568,6 +591,228 @@ fn wrangler(dir: &Path, token: &str, args: &[&str]) -> Result<String, String> {
         return Err(format!("wrangler {} failed\n  fix: read the wrangler output above", args.join(" ")));
     }
     Ok(text)
+}
+
+// ---- pages and dev ----
+
+/// The project's own pages: every file under `pages/` the app can serve, by path from there.
+fn read_pages(root: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let path = e.path();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                walk(base, &path, out);
+            } else if let Ok(rel) = path.strip_prefix(base) {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if wasm::ui::content_type(&rel).is_some() {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        out.push((rel, bytes));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let base = root.join("pages");
+    walk(&base, &base, &mut out);
+    out
+}
+
+/// The project's HTML pages, as sources for `maui check`.
+fn page_sources(root: &Path) -> Vec<Source> {
+    read_pages(root)
+        .into_iter()
+        .filter(|(path, _)| path.ends_with(".html"))
+        .map(|(path, bytes)| {
+            let full = root.join("pages").join(&path).display().to_string();
+            Source::new(full, String::from_utf8_lossy(&bytes).to_string())
+        })
+        .collect()
+}
+
+/// What `maui dev` serves: the Worker's files, or the check's errors as a page.
+struct DevBuild {
+    files: HashMap<String, (String, Vec<u8>)>,
+    version: String,
+}
+
+/// Changes when any source or page changes, so the tab knows to reload.
+fn dev_fingerprint(root: &Path) -> String {
+    let mut files = Vec::new();
+    collect(root, &mut files);
+    fn pages(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                pages(&p, out);
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    pages(&root.join("pages"), &mut files);
+    files.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for f in files {
+        f.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(&f).and_then(|m| m.modified()) {
+            m.hash(&mut h);
+        }
+    }
+    format!("{:x}", h.finish())
+}
+
+const DEV_INJECT: &str = "<script type=\"module\" src=\"/_maui/dev.js\"></script>\n";
+
+fn dev_build(path: &str) -> DevBuild {
+    let html = "text/html; charset=utf-8".to_string();
+    let root = load(path).map(|p| p.root).unwrap_or_else(|_| PathBuf::from(path));
+    let version = dev_fingerprint(&root);
+    let failed = |text: String| {
+        let page = format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>maui check failed</title><link rel=\"stylesheet\" href=\"/maui.css\"></head>\n<body><main><h1>maui check found problems</h1><p>Fix them and this page reloads.</p><pre data-maui-check-errors>{}</pre></main>\n<script>setInterval(async()=>{{const v=await fetch('/_maui/version').then(r=>r.text()).catch(()=>null);if(v&&v!=='{version}')location.reload()}},1000)</script></body></html>\n",
+            text.replace('&', "&amp;").replace('<', "&lt;")
+        );
+        let mut files = HashMap::new();
+        files.insert("/index.html".to_string(), (html.clone(), page.into_bytes()));
+        files.insert(
+            "/maui.css".to_string(),
+            ("text/css; charset=utf-8".to_string(), wasm::ui::MAUI_CSS.as_bytes().to_vec()),
+        );
+        DevBuild {
+            files,
+            version: version.clone(),
+        }
+    };
+    let project = match load(path) {
+        Ok(p) => p,
+        Err(e) => return failed(e),
+    };
+    let run = match full_check(&project) {
+        Ok(r) => r,
+        Err(e) => return failed(e),
+    };
+    if run.errors() {
+        let mut text = String::new();
+        for d in run.checked.diags.iter().chain(run.runtime_diags.iter()) {
+            text.push_str(&format!("{d}\n\n"));
+        }
+        if let Some(b) = &run.budget {
+            text.push_str(&budget::render(&run.checked.program, b));
+        }
+        return failed(text);
+    }
+    let p = &run.checked.program;
+    let pages = read_pages(&project.root);
+    let w = wasm::worker::build(p, &project_name(&project.root), None, &pages);
+    let mut files = HashMap::new();
+    for a in w.assets {
+        let mut body = a.body;
+        if a.content_type.starts_with("text/html") {
+            // dev.js has to run before maui.js, so it goes before the first script, or at the end of <head>.
+            let text = String::from_utf8_lossy(&body).to_string();
+            let at = text.find("<script").or_else(|| text.find("</head>")).unwrap_or(0);
+            body = format!("{}{DEV_INJECT}{}", &text[..at], &text[at..]).into_bytes();
+        }
+        files.insert(a.path, (a.content_type.to_string(), body));
+    }
+    files.insert(
+        "/_maui/host.js".into(),
+        ("text/javascript; charset=utf-8".into(), w.host.into_bytes()),
+    );
+    files.insert(
+        "/_maui/dev.js".into(),
+        ("text/javascript; charset=utf-8".into(), dev_js(&version).into_bytes()),
+    );
+    files.insert("/_maui/app.wasm".into(), ("application/wasm".into(), w.wasm));
+    files.insert(
+        "/_maui/schema.json".into(),
+        ("application/json; charset=utf-8".into(), w.schema.into_bytes()),
+    );
+    DevBuild { files, version }
+}
+
+fn dev_js(version: &str) -> String {
+    format!(
+        "{}\n// Reload when a source file or page changes.\nsetInterval(async () => {{\n  const v = await fetch(\"/_maui/version\").then((r) => r.text()).catch(() => null);\n  if (v && v !== \"{version}\") location.reload();\n}}, 1000);\n",
+        wasm::ui::DEV_JS
+    )
+}
+
+fn cmd_dev(path: &str) -> Result<bool, String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    load(path)?;
+    let listener = (8787..8800)
+        .find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok())
+        .ok_or("ports 8787 to 8799 are all in use\n  fix: stop another `maui dev` and run it again")?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let mut build = dev_build(path);
+    println!("maui dev: http://{addr}\n  pages and operations run in the browser tab, data stays in that browser");
+    println!("  it reloads when a .mz file or anything in pages/ changes. Ctrl-C stops it.");
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        // One request at a time, so a client that stops sending mustn't hold the server.
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() {
+            continue;
+        }
+        loop {
+            let mut h = String::new();
+            if reader.read_line(&mut h).map(|n| n == 0).unwrap_or(true) || h == "\r\n" || h == "\n" {
+                break;
+            }
+        }
+        let mut parts = line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let target = parts.next().unwrap_or("/");
+        let path_only = target.split(['?', '#']).next().unwrap_or("/");
+        let key = if path_only.ends_with('/') {
+            format!("{path_only}index.html")
+        } else {
+            path_only.to_string()
+        };
+        let fresh = dev_fingerprint(&load(path).map(|p| p.root).unwrap_or_else(|_| PathBuf::from(path)));
+        if fresh != build.version {
+            println!("  change seen, checking again");
+            build = dev_build(path);
+        }
+        let (status, ctype, body): (&str, String, Vec<u8>) = if key == "/_maui/version" {
+            ("200 OK", "text/plain".into(), build.version.clone().into_bytes())
+        } else if method != "GET" && method != "HEAD" {
+            (
+                "501 Not Implemented",
+                "application/json".into(),
+                b"{\"error\": \"under maui dev, operations run in the browser tab\", \"fix\": \"open the page in a browser, or call Maui.call in its console\"}\n".to_vec(),
+            )
+        } else if let Some((t, b)) = build.files.get(&key) {
+            ("200 OK", t.clone(), b.clone())
+        } else {
+            (
+                "404 Not Found",
+                "text/plain; charset=utf-8".into(),
+                format!("no page at {path_only}\n").into_bytes(),
+            )
+        };
+        let head = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        if method != "HEAD" {
+            let _ = stream.write_all(&body);
+        }
+    }
+    Ok(true)
 }
 
 // ---- new and teach ----

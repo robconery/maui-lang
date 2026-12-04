@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teller</title>
+<link rel="stylesheet" href="/maui.css">
+<link rel="stylesheet" href="/teller.css">
+<script type="module" src="/maui.js"></script>
+</head>
+<!-- The view. It shows the Teller presenter's state and names events. No logic lives here:
+     the rules are in account.mz, the screen changes are in teller.mz. -->
+<body data-maui-presenter="teller">
+<main class="teller">
+  <header>
+    <h1>Teller</h1>
+    <p class="note" data-maui-text="message" data-maui-mark="tone" role="status"></p>
+  </header>
+
+  <section class="card" data-maui-show="!account">
+    <form data-maui="account/lookup" data-maui-then="teller/found" data-maui-else="teller/refused">
+      <h2>Look up an account</h2>
+      <label>Account id <input name="id" required autocomplete="off"></label>
+      <button>Look up</button>
+    </form>
+    <form data-maui="account/create" data-maui-then="teller/saved" data-maui-else="teller/refused">
+      <h2>Open a new one</h2>
+      <label>New account id <input name="account.id" required autocomplete="off"></label>
+      <input type="hidden" name="account.balance" value="0" data-maui-type="int">
+      <input type="hidden" name="account.status" value="open">
+      <button>Open account</button>
+    </form>
+  </section>
+
+  <section class="card" data-maui-show="account">
+    <div class="balance">
+      <span>Account <strong data-maui-text="account.id"></strong></span>
+      <span class="cents"><span data-maui-text="account.balance"></span> cents</span>
+      <span class="status" data-maui-text="account.status" data-maui-mark="account.status"></span>
+    </div>
+    <form data-maui="account/deposit" data-maui-then="teller/saved" data-maui-else="teller/refused">
+      <input type="hidden" name="account.id" data-maui-value="account.id">
+      <label>Deposit <input name="amount" type="number" step="1" required></label>
+      <button>Deposit</button>
+    </form>
+    <form data-maui="account/withdraw" data-maui-then="teller/saved" data-maui-else="teller/refused">
+      <input type="hidden" name="account.id" data-maui-value="account.id">
+      <label>Withdraw <input name="amount" type="number" step="1" required></label>
+      <button>Withdraw</button>
+    </form>
+    <button type="button" class="quiet" data-maui-event="teller/start">Another account</button>
+  </section>
+
+  <p class="foot">The screen above comes from <code>teller.mz</code>, the rules from <code>account.mz</code>. The scaffold for every operation is at <a href="/_maui/">/_maui/</a>.</p>
+</main>
+</body>
+</html>

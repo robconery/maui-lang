@@ -1,0 +1,48 @@
+module Teller
+  owns Teller
+    account  Account or none
+    message  Text
+    tone     quiet | good | bad
+  uses Account
+  note The presenter for pages/index.html: each query takes what happened and the screen, and returns the new screen.
+
+query start
+  returns Teller
+  ensures result.account == none
+  example
+    start
+    then result.tone == quiet
+  does
+    Teller with account: none, message: "Open an account, or look one up by its id.", tone: quiet
+
+query found answer is Account or none, on: teller
+  returns Teller
+  ensures result.account == answer
+  example nobody
+    given answer == none
+    found answer, on: teller
+    then result.tone == bad and result.message == "There is no account with that id."
+  does
+    when answer == none
+      teller with account: none, message: "There is no account with that id.", tone: bad
+    otherwise
+      teller with account: answer, message: "Here it is.", tone: good
+
+query saved account, on: teller
+  returns Teller
+  ensures result.account == account
+  example
+    given account.balance == 70
+    saved account, on: teller
+    then result.account == account and result.tone == good
+  does
+    teller with account: account, message: "Done. The balance is up to date.", tone: good
+
+query refused reason is Text, on: teller
+  returns Teller
+  ensures result.message == reason
+  example
+    refused "there is not enough money", on: teller
+    then result.tone == bad
+  does
+    teller with message: reason, tone: bad

@@ -28,3 +28,15 @@ Ideas from a review aimed at making Maui pleasant to read and write. Rob said go
 - **Add `maui fmt`:** the spec says a built-in formatter enforces one way to write each thing, but no command runs it. `maui check` could also report a file that isn't formatted, with `fix: run maui fmt`.
 - **Show `!` in the `maui read` margin:** the budget report already uses `!` for warnings, but a line with an owned-type or cohesion warning shows a blank margin. One more mark keeps the page honest about what the compiler noticed.
 - **Call `maui new` projects "hello" by default:** `maui new` with no name could make `hello/`, so the first command a newcomer types always works.
+
+## User interfaces (December 2026)
+
+Built as a prototype at Rob's request; see docs/UI.md. Rob chose model view presenter on December 4, 2026. SPEC.md is unchanged until he approves these.
+
+- **Add `maui dev` to the commands table:** a preview with no Node and no account is the first thing a person runs after `maui new`, and the spec names no command for it.
+- **Add a Pages section:** the `pages/` folder, the `data-maui` attributes, and a presenter as a module with a `start` query. The spec says nothing about user interfaces, and agents need it on the one page.
+- **Add a check row:** "A page that names an operation, input, presenter query or screen field that doesn't exist | Error | v0". It is exact, so it belongs with the coupling rules.
+- **Deploy talks to Cloudflare's API directly:** Wrangler needs Node, which breaks the no-Node goal. Start by running `curl`, so no crate is added.
+- **Serve pages from Workers Static Assets:** asset requests are free and don't count toward the 100,000 requests a day, so the budget report only has to count operation calls.
+- **A storage port query that lists rows,** `all` returning `List of T up to N`: without it no app can show a list of what it stores.
+- **Later, presenter keywords** so the presenter, not the HTML, chooses the operation a form calls. Presenter examples could then test the calls as well as the screen.

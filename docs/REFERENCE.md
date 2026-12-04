@@ -80,6 +80,14 @@ command withdraw amount is Money, from: account
 - Iteration runs only over lists, and every list type states its maximum, so every loop is bounded.
 - An operation may call itself only with a smaller `Int` that stays at zero or above, or with a shorter list.
 
+## Pages
+
+- Every app serves a generated page with a form for each operation. HTML, CSS and JavaScript files in `pages/` are served too; `pages/index.html` replaces the generated page, which moves to `/_maui/`.
+- **Model, view, presenter.** The presenter is a module whose owned type is the screen. `query start` returns the first screen; every other query takes the screen and at most one other value and returns the next screen. The view is HTML that only shows the screen and names events.
+- `<body data-maui-presenter="teller">` names the presenter. `<form data-maui="account/withdraw">` calls an operation; input names are parameter names, with dots for fields (`account.id`). `data-maui-then="teller/saved"` gets the answer and `data-maui-else="teller/refused"` gets the `because` reason as `Text`. `<button data-maui-event="teller/start">` runs a query on the screen alone.
+- `data-maui-text="account.balance"` shows a screen field, `data-maui-value` fills an input, `data-maui-show="account"` shows while set (`tone:bad` matches a case, `!` turns it around), `data-maui-mark="tone"` sets `data-tone` for CSS.
+- `maui check` reads every page: a name it uses that doesn't exist is an error. `maui dev` previews the app in a browser.
+
 ## Margin marks
 
 Drawn by the tool, never typed. `✓` proved, or an exact check passed. `~` tested on examples and generated inputs. `✗` failed.

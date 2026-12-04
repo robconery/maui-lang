@@ -170,7 +170,7 @@ The first build takes a few minutes, mostly Wasmtime. Releases are built by [`.g
 security add-generic-password -s maui -a cloudflare -w
 ```
 
-Paste a token with Workers and D1 edit rights. Every query and command is exposed at `POST /module/operation`, JSON in and JSON out, and `GET /` lists them. A call that breaks a `requires` gets a 422 with the reason, such as `{"rejected": true, "reason": "there is not enough money"}`.
+Paste a token with Workers and D1 edit rights. Every query and command is exposed at `POST /module/operation`, JSON in and JSON out, and `GET /_maui/operations` lists them. `GET /` serves the app's page (see docs/UI.md). A call that breaks a `requires` gets a 422 with the reason, such as `{"rejected": true, "reason": "there is not enough money"}`.
 
 There's no auth on those endpoints yet. Don't deploy anything you care about until that's designed.
 

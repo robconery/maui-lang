@@ -1,0 +1,68 @@
+module Account
+  owns Account
+    id       Id
+    balance  Money
+    status   open | frozen
+  uses Money
+  port Ledger
+    query find id
+      returns Account or none
+    command save account
+
+query lookup id
+  returns Account or none
+  reads Ledger
+  does
+    Ledger.find id
+
+command create account
+  reads Ledger
+  writes Ledger
+  requires Ledger.find account.id == none because "that account is already open"
+  requires account.balance == 0 because "a new account starts at zero"
+  requires account.status == open
+  ensures  Ledger.find account.id == account
+  example
+    given Ledger.find account.id == none
+    given account.balance == 0
+    create account
+    then Ledger.find account.id == account
+  example twice
+    given Ledger.find account.id == account
+    create account
+    then rejected because "that account is already open"
+  does
+    Ledger.save account
+
+command deposit amount is Money, to: account
+  writes Ledger
+  requires amount > 0 because "deposit more than nothing"
+  requires account.status == open because "the account is frozen"
+  ensures  account.balance == before.balance + amount
+  example
+    given account.balance == 100
+    deposit 50, to: account
+    then account.balance == 150
+  example nothing
+    deposit 0, to: account
+    then rejected because "deposit more than nothing"
+  does
+    Ledger.save account with balance: account.balance + amount
+
+command withdraw amount is Money, from: account
+  writes Ledger
+  requires amount > 0 because "withdraw more than nothing"
+  requires amount <= account.balance because "there is not enough money"
+  requires account.status == open because "the account is frozen"
+  ensures  account.balance == before.balance - amount
+  ensures  account.balance >= 0
+  example
+    given account.balance == 100
+    withdraw 30, from: account
+    then account.balance == 70
+  example overdraft
+    given account.balance == 100
+    withdraw 500, from: account
+    then rejected because "there is not enough money"
+  does
+    Ledger.save account with balance: account.balance - amount
