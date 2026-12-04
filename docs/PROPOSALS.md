@@ -15,6 +15,6 @@ SPEC.md is unchanged. These are the changes step 1 needs it to absorb, one reaso
 
 ## From the first compiler build
 
-- **Name the tool `maui`.** Rob named the language Maui and asked for the binary to be `maui`; SPEC.md and CLAUDE.md still say `x`.
+- **Name the tool `maui`.** Done December 4, 2026: SPEC.md and CLAUDE.md updated at Rob's request.
 - **Say how ports reach asynchronous storage.** The spec says ports compile to WebAssembly imports, but D1 is asynchronous; the build uses replay (QUESTIONS, compiler build, item 3).
 - **Add a calibration line to the limits file.** CPU is measured in instructions, and the spec's limits are in milliseconds, so the file needs `wasm_instructions_per_ms`.

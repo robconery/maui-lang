@@ -39,7 +39,7 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 
 ## Needs a decision
 
-1. **The binary is `maui`, not `x`.** Rob asked for that name. SPEC.md and CLAUDE.md still say `x`; see PROPOSALS.md.
+1. **The binary is `maui`.** Rob asked for that name, and SPEC.md and CLAUDE.md now say so.
 2. **Wasmtime was added without asking.** CLAUDE.md says to ask before adding a dependency, and Rob was away. SPEC.md and CLAUDE.md both require examples to run in Wasmtime, so there was no alternative. It is the only third-party crate (version 51, Cranelift backend only). It makes a cold `cargo build` take a few minutes.
 3. **How storage reaches D1.** The WebAssembly calls a port import synchronously, but D1 is asynchronous. Choice: deterministic replay. The entry file runs the call; when it needs a row it doesn't have yet, it throws, fetches the row, and re-runs the call on a fresh instance with that row known. Writes are collected and committed in one D1 batch at the end, which also gives the all-or-nothing commit from step 1. The cost is one extra run per read, which the budget report counts. The alternative is JSPI (stack switching), which would avoid re-runs but isn't on by default in every runtime yet.
 4. **Table layout.** Each storage port gets one D1 table named after the port, with `key TEXT PRIMARY KEY, value TEXT` holding the record as JSON. Simple, and every `find id` is one row read. Real columns would make the data easier to query outside Maui.

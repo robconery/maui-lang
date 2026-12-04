@@ -1,6 +1,6 @@
-# A language for agents, read by people
+# Maui: a language for agents, read by people
 
-Working name for the command line tool: `x`. The language has no name yet.
+The language is Maui, named after Rob's French bulldog. The command line tool is `maui`, and source files end in `.mz`.
 
 The spec is the source of truth. Read it before any work:
 
@@ -30,9 +30,9 @@ A small compiled language that AI agents write and people read. One file shows t
 - `crates/syntax`: lexer, parser, formatter
 - `crates/check`: architecture, cohesion, contract and limit checks
 - `crates/wasm`: WebAssembly output
-- `crates/cli`: the `x` binary
+- `crates/cli`: the `maui` binary
 - `docs/`: REFERENCE.md, QUESTIONS.md, PROPOSALS.md, AGENT_TEST.md
-- `examples/`: example modules, each one must pass `x check`
+- `examples/`: example modules, each one must pass `maui check`
 - `targets/`: one limits file per deploy target
 - `tools/`: `lint_examples.py`, a stopgap shape check for examples until the parser exists
 - `PROMPTS.md`: the build order, one step per session
@@ -44,12 +44,12 @@ A small compiled language that AI agents write and people read. One file shows t
 - Lint: `cargo clippy --all-targets -- -D warnings`
 - Format check: `cargo fmt --check`
 - Check the examples: `cargo run -p cli -- check examples/`
-- Until the parser exists: `python3 tools/lint_examples.py examples/*.x`
+- Until the parser exists: `python3 tools/lint_examples.py examples/*.mz`
 
 ## Done means
 
 - `cargo test`, clippy and the format check all pass.
-- Every file in `examples/` passes `x check`.
+- Every file in `examples/` passes `maui check`.
 - New behavior has a test. Every compiler error has a test that asserts its message and its fix line.
 - A subagent has reviewed the diff against SPEC.md and reported gaps that affect correctness.
 
@@ -59,4 +59,4 @@ A small compiled language that AI agents write and people read. One file shows t
 - Show a plan before writing code.
 - Ask before adding a dependency. Fewer crates is better.
 - When the spec leaves something open, pick the simplest option, write it in `docs/QUESTIONS.md` with the reason, and keep going.
-- Commit locally after each passing step. Do not add a remote.
+- Commit locally after each passing step. The repo is public at github.com/robconery/maui-lang; push only when Rob asks.

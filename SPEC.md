@@ -1,6 +1,6 @@
-# A language for agents, read by people
+# Maui: a language for agents, read by people
 
-Spec, draft 1. December 3, 2026. The language has no name yet, so the command line tool is written as `x` throughout.
+Spec, draft 1. December 3, 2026. Named December 4, 2026: the language is Maui, after Rob's French bulldog, the command line tool is `maui`, and source files end in `.mz`.
 
 ## Summary
 
@@ -171,7 +171,7 @@ Two Cloudflare products are left out because they aren't free: Containers need t
 
 ### Limit report at compile time
 
-Every `x check` ends with a budget report.
+Every `maui check` ends with a budget report.
 
 ```
 Account                 ✓ checked
@@ -188,7 +188,7 @@ Free plan budget
            fix: page it
 ```
 
-- Per-request limits are errors. They are knowable at compile time, and `x deploy` refuses to ship.
+- Per-request limits are errors. They are knowable at compile time, and `maui deploy` refuses to ship.
 - Daily limits are warnings shown as capacity: how many calls a day fit under the cap.
 - An `expects` line turns a capacity warning into pass or fail.
 - CPU is measured by running the examples with instruction counting. The report says measured.
@@ -201,12 +201,12 @@ Free plan budget
 
 | Command | What it does |
 | --- | --- |
-| `x new` | Creates a project that already deploys: one module, passing examples and a live URL. |
-| `x check` | Parses, runs every check, and prints the margin marks and the budget report. |
-| `x read` | Shows a module with its margin marks. |
-| `x ship "message"` | Records the change. The compiler states what changed in terms of contracts and dependencies. |
-| `x deploy` | Compiles and deploys to Workers, then prints the live URL and the budget summary. |
-| `x teach` | Writes the language reference into the agent's instructions file. |
+| `maui new` | Creates a project that already deploys: one module, passing examples and a live URL. |
+| `maui check` | Parses, runs every check, and prints the margin marks and the budget report. |
+| `maui read` | Shows a module with its margin marks. |
+| `maui ship "message"` | Records the change. The compiler states what changed in terms of contracts and dependencies. |
+| `maui deploy` | Compiles and deploys to Workers, then prints the live URL and the budget summary. |
+| `maui teach` | Writes the language reference into the agent's instructions file. |
 
 ### Keys
 
@@ -223,7 +223,7 @@ Free plan budget
 ## Teaching agents
 
 - The whole language reference fits on one page. That is a design limit on the language.
-- `x teach` installs the reference where the agent reads its instructions.
+- `maui teach` installs the reference where the agent reads its instructions.
 - Compiler errors point at source lines and state the fix in one line. Agents learn this language from errors, since they have no training data for it.
 - Acceptance test: an agent given only the reference and five example modules writes a correct sixth module on the first try. The first-try success rate is tracked per model and published.
 
@@ -242,13 +242,12 @@ Elegance won't be enough. The bar those deals set is adoption that ends in deplo
 ## Milestones
 
 1. **Reference and agent test.** One page of grammar plus five example modules, then the acceptance test above. About a day. If agents can't write the language from the page, change the syntax before building anything.
-2. **v0 compiler.** Parser, architecture checks, examples, generated tests, WebAssembly output, `x deploy`, the budget report and `x teach`.
+2. **v0 compiler.** Parser, architecture checks, examples, generated tests, WebAssembly output, `maui deploy`, the budget report and `maui teach`.
 3. **First real app.** Rebuild one small app that already runs in production and deploy it on the free plan.
 4. **v1.** Proofs, actors on Durable Objects, and checking each build's output against its source.
 
 ## Open questions
 
-- The name.
 - Call syntax. The draft uses Ruby-style keyword arguments, as in `withdraw 30, from: account`.
 - The fan-out cap. Proposed: five.
 - Which prover v1 uses.
@@ -262,7 +261,7 @@ Elegance won't be enough. The bar those deals set is adoption that ends in deplo
 - [Winglang](https://www.cbinsights.com/company/winglang). A cloud language that put application and infrastructure code in one model across providers. Its company ceased operation in April 2025. This spec supports one cloud for that reason.
 - [Trustworthy Software Project Generation](https://arxiv.org/html/2605.26017v1) (arXiv, May 2026). An agent proved the pure modules of a project in a theorem prover and left IO in ordinary code.
 - [Popcorn 1.0](https://elixirforum.com/t/popcorn-v1-0-is-out-and-runs-on-the-beam/77188). The BEAM running in WebAssembly. Not used here because it puts an interpreter and an unproven VM between the code and the processor.
-- [Jujutsu (jj)](https://github.com/jj-vcs/jj). The version control system embedded by `x ship`.
+- [Jujutsu (jj)](https://github.com/jj-vcs/jj). The version control system embedded by `maui ship`.
 
 ## Sources for the limits
 
