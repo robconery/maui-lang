@@ -15,7 +15,9 @@ It's named after my little brown French bulldog, Maui, and I wanted the compiler
   <img src="docs/assets/maui-surf.png" width="440" alt="Maui the French bulldog grinning in a Hawaiian shirt and a teal bandana, sitting between a surfboard, a wave and a terminal prompt">
 </p>
 
-> **Status: v0, experimental.** The compiler builds, checks and runs everything below, and the Worker runs locally against D1. Nothing here is stable yet, and the syntax will change if agents struggle to write it.
+> **Status: v0, experimental.** The compiler builds, checks and runs everything below, and deploys it to Cloudflare. Nothing here is stable yet, and the syntax will change if agents struggle to write it.
+
+**Try it live:** [teller.redfour.workers.dev](https://teller.redfour.workers.dev) is [`demo/teller`](demo/teller), deployed with `maui deploy` on the free plan. It's a public toy with made-up accounts, so anyone can open one.
 
 ## Why
 
