@@ -1,0 +1,124 @@
+module Line
+  owns Line
+    id       Id
+    run      Text
+    item     Text
+    aisle    produce | dairy | meat | pantry | frozen | household | other
+    state    open | got | missing
+    shopper  Text
+  port Session
+    query email
+      returns Text
+  port Lines
+    query find id
+      returns Line or none
+    query on_run run
+      returns List of Line up to 200
+    command save line
+    command delete line
+  note One line of a shopping run. Shoppers check lines off as they find them.
+
+query listed run is Text
+  returns List of Line up to 200
+  reads Lines
+  expects 5000 a day
+  ensures count of result <= 200
+  does
+    Lines.on_run run
+
+command add line
+  reads Lines
+  writes Lines
+  expects 1000 a day
+  requires Lines.find line.id == none because "that line is already on the list"
+  requires line.item != "" because "say what to buy"
+  requires line.run != "" because "pick a run first"
+  requires line.state == open because "a new line starts open"
+  requires line.shopper == "" because "nobody has shopped a new line yet"
+  ensures  Lines.find line.id == line
+  example
+    given Lines.find line.id == none
+    given line.item == "eggs"
+    given line.run == "saturday"
+    given line.state == open
+    given line.shopper == ""
+    add line
+    then Lines.find line.id == line
+  example nothing to buy
+    given Lines.find line.id == none
+    given line.item == ""
+    add line
+    then rejected because "say what to buy"
+  does
+    Lines.save line
+
+command got line
+  reads Session
+  writes Lines
+  expects 1000 a day
+  requires Session.email != "" because "sign in first"
+  requires line.state == open because "someone already shopped that line"
+  ensures  line.state == got
+  ensures  line.shopper == Session.email
+  example
+    given Session.email == "rob@example.com"
+    given line.state == open
+    got line
+    then line.state == got and line.shopper == "rob@example.com"
+  example already done
+    given Session.email == "kim@example.com"
+    given line.state == got
+    got line
+    then rejected because "someone already shopped that line"
+  does
+    let me = Session.email
+    Lines.save line with state: got, shopper: me
+
+command missing line
+  reads Session
+  writes Lines
+  expects 200 a day
+  requires Session.email != "" because "sign in first"
+  requires line.state == open because "someone already shopped that line"
+  ensures  line.state == missing
+  example
+    given Session.email == "rob@example.com"
+    given line.state == open
+    missing line
+    then line.state == missing and line.shopper == "rob@example.com"
+  does
+    let me = Session.email
+    Lines.save line with state: missing, shopper: me
+
+command undo line
+  reads Session
+  writes Lines
+  expects 200 a day
+  requires line.state != open because "that line is still open"
+  requires line.shopper == Session.email because "only the shopper who marked it can undo it"
+  ensures  line.state == open
+  example
+    given Session.email == "rob@example.com"
+    given line.state == got
+    given line.shopper == "rob@example.com"
+    undo line
+    then line.state == open and line.shopper == ""
+  example someone else
+    given Session.email == "kim@example.com"
+    given line.state == got
+    given line.shopper == "rob@example.com"
+    undo line
+    then rejected because "only the shopper who marked it can undo it"
+  does
+    Lines.save line with state: open, shopper: ""
+
+command remove line
+  writes Lines
+  expects 200 a day
+  requires line.state == open because "a shopped line stays on the list"
+  example
+    given line.state == got
+    remove line
+    then rejected because "a shopped line stays on the list"
+  does
+    Lines.delete line

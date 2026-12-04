@@ -1,0 +1,73 @@
+module Board
+  owns Board
+    run      Run or none
+    runs     List of Run up to 50 or none
+    lines    List of Line up to 200 or none
+    message  Text
+    tone     quiet | good | bad
+  uses Run, Line
+  note The presenter for pages/index.html: each query takes what happened and the screen, and returns the new screen.
+
+query start
+  returns Board
+  ensures result.run == none
+  example
+    start
+    then result.tone == quiet
+  does
+    Board with run: none, runs: none, lines: none, message: "Pick a run, or start one.", tone: quiet
+
+query listed rows is List of Run up to 50, on: board
+  returns Board
+  ensures result.runs == rows
+  example
+    listed rows, on: board
+    then result.runs == rows
+  does
+    board with runs: rows
+
+query picked run, on: board
+  returns Board
+  ensures result.run == run
+  example
+    given run.name == "Saturday"
+    picked run, on: board
+    then result.run == run and result.lines == none
+  does
+    board with run: run, lines: none, message: "Check lines off as you shop.", tone: quiet
+
+query shown rows is List of Line up to 200, on: board
+  returns Board
+  ensures result.lines == rows
+  example
+    shown rows, on: board
+    then result.lines == rows
+  does
+    board with lines: rows
+
+query added line, on: board
+  returns Board
+  example
+    given line.item == "eggs"
+    added line, on: board
+    then result.tone == good
+  does
+    board with message: "Added to the list.", tone: good
+
+query marked line, on: board
+  returns Board
+  example
+    given line.item == "eggs"
+    marked line, on: board
+    then result.tone == good
+  does
+    board with message: "Marked.", tone: good
+
+query refused reason is Text, on: board
+  returns Board
+  ensures result.message == reason
+  example
+    refused "say what to buy", on: board
+    then result.tone == bad
+  does
+    board with message: reason, tone: bad

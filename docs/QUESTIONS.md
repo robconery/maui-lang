@@ -131,3 +131,13 @@ Rob asked for data access on SQLite first, Postgres later, command/query separat
 - **Text, not `Text or none`.** Comparing with `""` is simpler than a `none` check before every use, and `""` can't match a real email.
 - **`maui dev` signs everyone in as `dev@localhost`.** The preview has no Access. The badge says so. The dev store and dev email are passed to the host by `maui dev` only, never through a Worker setting, so nothing on a deployed Worker can switch them on.
 - **Not built:** roles, groups, or anything beyond the email. An app can store an owner's email in a field and compare.
+
+## First real app (December 4, 2026)
+
+- **Which app.** Rob didn't name one, so it is a shopping-run tracker in `demo/runs`: runs, lines by aisle, and shoppers checking lines off with Session.email. It exercises lookups by a field, delete, two storage ports, a presenter with lists and forms inside list items.
+- **A command named like a case.** `command got line` and the case `got` both read naturally. A bare name is now a call only to an operation with no parameters, so the case wins; a bare name that is no case still reports the call's arguments.
+- **`with` of two fields as an argument.** `Lines.save line with state: got, shopper: me` failed as three arguments. Labelled arguments after a `with` now join it when the callee has no parameter with that label.
+- **Fresh ids from a page.** `data-maui-new` fills an input with a random UUID each time its form is sent. The simplest way to add rows without asking people for ids.
+- **Not built: joining text.** `"Added " + line.item` is an error, since `+` is for numbers. The demo's messages are fixed text. Text joining is a small 1.0 candidate.
+- **Not built: sorting.** Lines come back in key order. Grouping by aisle needs a sort or an ordered lookup.
+- **Still to do: the live deploy.** It needs Rob's Cloudflare token in the keychain.

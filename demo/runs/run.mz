@@ -1,0 +1,56 @@
+module Run
+  owns Run
+    id      Id
+    name    Text
+    status  open | done
+  port Runs
+    query find id
+      returns Run or none
+    query in_state status
+      returns List of Run up to 50
+    command save run
+
+query current
+  returns List of Run up to 50
+  reads Runs
+  expects 1000 a day
+  does
+    Runs.in_state open
+
+command begin run
+  reads Runs
+  writes Runs
+  expects 20 a day
+  requires Runs.find run.id == none because "that run already exists"
+  requires run.name != "" because "give the run a name"
+  requires run.status == open because "a new run starts open"
+  ensures  Runs.find run.id == run
+  example
+    given Runs.find run.id == none
+    given run.name == "Saturday"
+    given run.status == open
+    begin run
+    then Runs.find run.id == run
+  example no name
+    given Runs.find run.id == none
+    given run.name == ""
+    begin run
+    then rejected because "give the run a name"
+  does
+    Runs.save run
+
+command finish run
+  writes Runs
+  expects 20 a day
+  requires run.status == open because "that run is already finished"
+  ensures  run.status == done
+  example
+    given run.status == open
+    finish run
+    then run.status == done
+  example twice
+    given run.status == done
+    finish run
+    then rejected because "that run is already finished"
+  does
+    Runs.save run with status: done

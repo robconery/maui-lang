@@ -181,6 +181,14 @@ fn a_clean_check_ends_with_approval() {
 }
 
 #[test]
+fn the_runs_demo_checks() {
+    let (ok, out) = maui(&root(), &["check", "demo/runs"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("✓ SQL"), "{out}");
+    assert!(out.contains("0 warnings"), "{out}");
+}
+
+#[test]
 fn the_teller_demo_checks_its_page() {
     let (ok, out) = maui(&root(), &["check", "demo/teller"]);
     assert!(ok, "{out}");

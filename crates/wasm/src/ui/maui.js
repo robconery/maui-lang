@@ -248,6 +248,7 @@ function show() {
       for (const el of frag.children) {
         el.setAttribute("data-maui-item", tpl.dataset.mauiEach);
         bind(el, item, el);
+        wire(el);
         for (const ev of [el, ...el.querySelectorAll("[data-maui-event]")]) {
           if (!ev.dataset || !ev.dataset.mauiEvent) continue;
           ev.addEventListener("click", (e) => {
@@ -264,7 +265,7 @@ function show() {
   // An automatic form whose inputs show screen values is sent again when the screen changes
   // them, as when a picked row's id fills it. Not while it is hidden.
   for (const f of document.querySelectorAll("form[data-maui][data-maui-auto]")) {
-    if (f.closest("[hidden]") || !f.querySelector("[data-maui-value]")) continue;
+    if (f.parentElement.closest("[hidden]") || !f.querySelector("[data-maui-value]")) continue;
     if (f.dataset.mauiSent !== undefined && f.dataset.mauiSent !== JSON.stringify(collect(f))) f.requestSubmit();
   }
 }
@@ -277,6 +278,8 @@ async function submit(form, event) {
   reason.hidden = true;
   result.hidden = true;
   form.dataset.mauiState = "sending";
+  // An input marked data-maui-new gets a fresh id each time its form is sent.
+  for (const el of form.querySelectorAll("[data-maui-new]")) el.value = crypto.randomUUID();
   form.dataset.mauiSent = JSON.stringify(collect(form));
   let answer;
   try {
@@ -320,7 +323,9 @@ function refresh() {
 }
 
 function wire(root = document) {
-  for (const form of root.querySelectorAll("form[data-maui]")) {
+  const forms = [...root.querySelectorAll("form[data-maui]")];
+  if (root.matches && root.matches("form[data-maui]")) forms.unshift(root);
+  for (const form of forms) {
     if (form.dataset.mauiWired) continue;
     form.dataset.mauiWired = "true";
     form.dataset.mauiState ||= "idle";

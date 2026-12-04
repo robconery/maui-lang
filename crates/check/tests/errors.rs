@@ -1446,3 +1446,32 @@ fn an_unknown_field_type_is_reported_once() {
     let errors: Vec<String> = diags.iter().filter(|d| d.level == Level::Error).map(|d| d.to_string()).collect();
     assert_eq!(errors.len(), 1, "{}", errors.join("\n\n"));
 }
+
+#[test]
+fn a_command_named_like_a_case_and_a_with_of_two_fields() {
+    // `frozen` is a case and a command; `with` takes two fields as the one argument of save.
+    let src = base(
+        "command deposit amount is Int, to: account",
+        "command frozen account
+  writes Ledger
+  requires account.status == open
+  ensures  account.status == frozen
+  example
+    given account.status == open
+    frozen account
+    then account.status == frozen and account.balance == 0
+  does
+    Ledger.save account with status: frozen, balance: 0
+
+command deposit amount is Int, to: account",
+    );
+    let diags = run(&[("account.mz", &src)]);
+    let shown: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+    assert!(diags.is_empty(), "{}", shown.join("\n\n"));
+    // A bare name that is no case still reads as the call it names, and says what it takes.
+    err1(
+        &base("    account.balance\n", "    deposit\n"),
+        "deposit takes 2 arguments, this call passes 0",
+        "call it as `deposit amount, to: account`",
+    );
+}

@@ -1440,7 +1440,15 @@ impl<'a> Typer<'a> {
                         "use the value directly here",
                     );
                 }
-                if self.p.ops.iter().any(|o| o.module == self.m && o.name == *n) {
+                // A bare name is a call only to an operation that takes nothing, so a command
+                // named `got` doesn't hide the case `got`.
+                let op = self
+                    .p
+                    .ops
+                    .iter()
+                    .find(|o| o.module == self.m && o.name == *n)
+                    .map(|o| o.params.is_empty());
+                if op == Some(true) {
                     return self.call(&CallTarget::Local(n.clone()), &[], span, false);
                 }
                 // A case name.
@@ -1454,6 +1462,9 @@ impl<'a> Typer<'a> {
                     .into_iter()
                     .filter_map(|c| self.p.choices[c].cases.iter().position(|x| x == n).map(|i| (c, i)))
                     .collect();
+                if hits.is_empty() && op == Some(false) {
+                    return self.call(&CallTarget::Local(n.clone()), &[], span, false);
+                }
                 match hits.as_slice() {
                     [(c, i)] => Ok(self.mk(K::Case(*i as u32), Ty::Choice(*c), span)),
                     [] => {
@@ -1789,6 +1800,8 @@ impl<'a> Typer<'a> {
     }
 
     fn match_args(&mut self, params: &[Param], args: &[ast::Arg], shown: &str, span: Span) -> R<Vec<TExpr>> {
+        let folded = fold_with(params, args);
+        let args = &folded[..];
         let sig = self.signature(params, shown);
         if args.len() != params.len() {
             return self.err(
@@ -2440,4 +2453,34 @@ fn builtin_port_fix(name: &str) -> Option<String> {
         "Clock" => Some("declare it in the module header: `port Clock`, then `query now` and `returns Time` beneath".into()),
         _ => None,
     }
+}
+
+/// `Lines.save line with state: got, shopper: me` reads as one argument: the labelled
+/// arguments after a `with` belong to it when the callee has no parameter of that label.
+fn fold_with(params: &[Param], args: &[ast::Arg]) -> Vec<ast::Arg> {
+    let mut out: Vec<ast::Arg> = Vec::new();
+    for a in args {
+        let joins = match (&a.label, out.last()) {
+            (Some(l), Some(prev)) => {
+                matches!(prev.expr.kind, ExprKind::With(..)) && !params.iter().any(|p| p.label.as_deref() == Some(l.as_str()))
+            }
+            _ => false,
+        };
+        if joins {
+            let prev = out.last_mut().unwrap();
+            if let ExprKind::With(_, fields) = &mut prev.expr.kind {
+                let label = a.label.clone().unwrap_or_default();
+                fields.push((
+                    ast::Name {
+                        text: label,
+                        span: a.expr.span,
+                    },
+                    a.expr.clone(),
+                ));
+            }
+        } else {
+            out.push(a.clone());
+        }
+    }
+    out
 }

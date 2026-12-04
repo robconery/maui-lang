@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runs</title>
+<link rel="stylesheet" href="/maui.css">
+<link rel="stylesheet" href="/runs.css">
+<script type="module" src="/maui.js"></script>
+</head>
+<!-- The view. It shows the Board presenter's state and names events. No logic lives here:
+     the rules are in run.mz and line.mz, the screen changes are in board.mz. -->
+<body data-maui-presenter="board">
+<main class="runs">
+  <header>
+    <h1>Runs</h1>
+    <p class="note" data-maui-text="message" data-maui-mark="tone" role="status"></p>
+  </header>
+
+  <section class="card" data-maui-show="!run">
+    <form data-maui="run/current" data-maui-then="board/listed" data-maui-auto hidden></form>
+    <div class="list" data-maui-show="runs">
+      <h2>Open runs</h2>
+      <ul>
+        <template data-maui-each="runs">
+          <li><button type="button" class="row" data-maui-event="board/picked">
+            <strong data-maui-text="name"></strong>
+          </button></li>
+        </template>
+      </ul>
+    </div>
+    <form data-maui="run/begin" data-maui-then="board/picked" data-maui-else="board/refused">
+      <h2>Start a run</h2>
+      <input type="hidden" name="run.id" data-maui-new>
+      <input type="hidden" name="run.status" value="open">
+      <label>Name <input name="run.name" placeholder="Saturday Costco" autocomplete="off"></label>
+      <button>Start</button>
+    </form>
+  </section>
+
+  <section class="card" data-maui-show="run">
+    <form data-maui="line/listed" data-maui-then="board/shown" data-maui-auto hidden>
+      <input type="hidden" name="run" data-maui-value="run.id">
+    </form>
+    <h2 data-maui-text="run.name"></h2>
+    <ul class="lines">
+      <template data-maui-each="lines">
+        <li class="line" data-maui-mark="state">
+          <span class="aisle" data-maui-text="aisle"></span>
+          <strong data-maui-text="item"></strong>
+          <span class="who" data-maui-text="shopper"></span>
+          <span class="acts" data-maui-show="state:open">
+            <form data-maui="line/got" data-maui-then="board/marked" data-maui-else="board/refused">
+              <input type="hidden" name="line.id" data-maui-value="id"><button>Got it</button>
+            </form>
+            <form data-maui="line/missing" data-maui-then="board/marked" data-maui-else="board/refused">
+              <input type="hidden" name="line.id" data-maui-value="id"><button class="quiet">Not there</button>
+            </form>
+            <form data-maui="line/remove" data-maui-else="board/refused">
+              <input type="hidden" name="line.id" data-maui-value="id"><button class="quiet">Remove</button>
+            </form>
+          </span>
+          <span class="acts" data-maui-show="!state:open">
+            <form data-maui="line/undo" data-maui-then="board/marked" data-maui-else="board/refused">
+              <input type="hidden" name="line.id" data-maui-value="id"><button class="quiet">Undo</button>
+            </form>
+          </span>
+        </li>
+      </template>
+    </ul>
+    <form class="add" data-maui="line/add" data-maui-then="board/added" data-maui-else="board/refused">
+      <input type="hidden" name="line.id" data-maui-new>
+      <input type="hidden" name="line.run" data-maui-value="run.id">
+      <input type="hidden" name="line.state" value="open">
+      <input type="hidden" name="line.shopper" value="">
+      <label>Item <input name="line.item" placeholder="eggs, 5 dozen" autocomplete="off"></label>
+      <label>Aisle
+        <select name="line.aisle" data-maui-type="choice">
+          <option>produce</option><option>dairy</option><option>meat</option><option>pantry</option>
+          <option>frozen</option><option>household</option><option selected>other</option>
+        </select>
+      </label>
+      <button>Add</button>
+    </form>
+    <form data-maui="run/finish" data-maui-then="board/start" data-maui-else="board/refused">
+      <input type="hidden" name="run.id" data-maui-value="run.id">
+      <button class="quiet">Finish this run</button>
+    </form>
+    <button type="button" class="quiet" data-maui-event="board/start">Other runs</button>
+  </section>
+
+  <p class="foot">The screen comes from <code>board.mz</code>, the rules from <code>run.mz</code> and <code>line.mz</code>.</p>
+</main>
+</body>
+</html>

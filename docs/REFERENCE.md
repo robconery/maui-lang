@@ -71,7 +71,7 @@ command withdraw amount is Money, from: account
 
 - `let name = expression` names a value. Values never change.
 - `when condition` yields the indented lines. `otherwise` covers the rest.
-- `value with field: expression` is a copy with that field changed. `Type with field: expression, field: expression` builds a new value.
+- `value with field: expression, field: expression` is a copy with those fields changed, and is one argument: `Ledger.save account with status: frozen, balance: 0`. `Type with field: expression, ...` builds a new value. A bare case name is the case even when an operation shares it.
 - Lists: `count of list` (taken before any arithmetic), `list plus item`, `sum of expression for each name in list`, `every name in list has condition`.
 - Operators: `+ - * /` on `Int` and on types wrapped `as Int`, with `*` and `/` first and `/` rounding down. `== != < <= > >=`. `and`, `or`, `not`.
 - All writes in one command, including those made by the commands it calls, commit together or not at all. If another request changed a row this one read, nothing is written and the app answers 409; pages send it again.
@@ -86,7 +86,7 @@ command withdraw amount is Money, from: account
 - Every app serves a generated page with a form for each operation. HTML, CSS and JavaScript files in `pages/` are served too; `pages/index.html` replaces the generated page, which moves to `/_maui/`.
 - **Model, view, presenter.** The presenter is a module whose owned type is the screen. `query start` returns the first screen; every other query takes the screen and at most one other value and returns the next screen. The view is HTML that only shows the screen and names events.
 - `<body data-maui-presenter="teller">` names the presenter. `<form data-maui="account/withdraw">` calls an operation; input names are parameter names, with dots for fields (`account.id`). `data-maui-then="teller/saved"` gets the answer and `data-maui-else="teller/refused"` gets the `because` reason as `Text`. `<button data-maui-event="teller/start">` runs a query on the screen alone.
-- `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item and `data-maui-event` hands the item to the query. `<form data-maui-auto>` is sent when the page opens, after every successful command, and when the screen changes a value its `data-maui-value` inputs show.
+- `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item, `data-maui-event` hands the item to the query, and a form can call an operation on it (`<input type="hidden" name="line.id" data-maui-value="id">`). An input marked `data-maui-new` gets a fresh id each time its form is sent. `<form data-maui-auto>` is sent when the page opens, after every successful command, and when the screen changes a value its `data-maui-value` inputs show.
 - `data-maui-text="account.balance"` shows a screen field, `data-maui-value` fills an input, `data-maui-show="account"` shows while set (`tone:bad` matches a case, `!` turns it around), `data-maui-mark="tone"` sets `data-tone` for CSS.
 - `maui check` reads every page: a name it uses that doesn't exist is an error. It also opens `pages/index.html` in headless Chrome, if one is installed: a script error, a presenter that shows no screen or an automatic form with no answer is an error. `maui dev` previews the app in a browser.
 

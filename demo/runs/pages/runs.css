@@ -1,0 +1,14 @@
+.runs { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+.lines { list-style: none; padding: 0; margin: 0 0 1rem; }
+.line { display: grid; grid-template-columns: 6rem 1fr auto; gap: .25rem .75rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid #0001; }
+.line .aisle { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
+.line .who { grid-column: 2; font-size: .85rem; opacity: .6; }
+.line .acts { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: .4rem; }
+.line .acts form { margin: 0; }
+.line[data-state="got"] strong { text-decoration: line-through; opacity: .5; }
+.line[data-state="missing"] strong { color: #b42318; }
+.add { display: grid; grid-template-columns: 1fr auto auto; gap: .5rem; align-items: end; }
+.runs .card { display: flex; flex-direction: column; gap: 1rem; }
+.runs .card > form, .runs .card > button { align-self: start; }
+.runs .card > form.add { align-self: stretch; }
+.line .acts button { white-space: nowrap; }
