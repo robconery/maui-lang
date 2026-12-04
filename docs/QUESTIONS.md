@@ -94,3 +94,11 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 - **`query all`** returns the first N rows by key, N from the list type. There is no paging or filtering yet.
 - **Presenter modules** are the modules a page names with `data-maui-presenter`. They are left out of the Worker budget.
 - **`maui new NAME`** makes a web app: `NAME.mz`, `screen.mz`, `pages/index.html`, `pages/app.css`. The names `screen` and `money` are refused because the template uses them.
+
+## Opening pages in Chrome during `maui check` (December 4, 2026)
+
+- **Which browser.** The first of `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, `microsoft-edge` or `chrome` on PATH, then the usual install paths on macOS and Windows. No setting picks one, since the spec names none. Simplest: use what's there.
+- **No browser is a note, not an error.** CI images and servers often have none, and the exact page checks already ran. The line says `- not opened in a browser`.
+- **What counts as passing.** No script errors, the presenter's `start` showed a screen, and every `data-maui-auto` form answered, within 10 seconds of Chrome's virtual time and a minute of real time. It clicks nothing. Replaying presenter examples through the page is left for later.
+- **Only `pages/index.html`.** The generated page at `/_maui/` is the compiler's own and is tested in this repository.
+- **The one-minute stop has no test,** because a test would have to wait a minute.

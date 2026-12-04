@@ -87,7 +87,7 @@ command withdraw amount is Money, from: account
 - `<body data-maui-presenter="teller">` names the presenter. `<form data-maui="account/withdraw">` calls an operation; input names are parameter names, with dots for fields (`account.id`). `data-maui-then="teller/saved"` gets the answer and `data-maui-else="teller/refused"` gets the `because` reason as `Text`. `<button data-maui-event="teller/start">` runs a query on the screen alone.
 - `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item and `data-maui-event` hands the item to the query. `<form data-maui-auto>` is sent when the page opens and after every successful command.
 - `data-maui-text="account.balance"` shows a screen field, `data-maui-value` fills an input, `data-maui-show="account"` shows while set (`tone:bad` matches a case, `!` turns it around), `data-maui-mark="tone"` sets `data-tone` for CSS.
-- `maui check` reads every page: a name it uses that doesn't exist is an error. `maui dev` previews the app in a browser.
+- `maui check` reads every page: a name it uses that doesn't exist is an error. It also opens `pages/index.html` in headless Chrome, if one is installed: a script error, a presenter that shows no screen or an automatic form with no answer is an error. `maui dev` previews the app in a browser.
 
 ## Margin marks
 

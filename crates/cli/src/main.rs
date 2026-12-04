@@ -364,6 +364,26 @@ fn cmd_check(path: &str) -> Result<bool, String> {
             println!("{name:width$}{mark}");
         }
     }
+    let page_failure = if run.errors() || read_pages(&project.root).is_empty() {
+        None
+    } else {
+        let index = project.root.join("pages/index.html");
+        let shown = "pages/index.html";
+        match browser_check(&project, &run) {
+            PageRun::Pass(text) => {
+                println!("{shown:width$}✓ opened in Chrome: {text}");
+                None
+            }
+            PageRun::Skipped(text) => {
+                println!("{shown:width$}- {text}");
+                None
+            }
+            PageRun::Fail(text) => {
+                println!("{shown:width$}✗ failed in Chrome");
+                Some(page_failure_text(&index, &text))
+            }
+        }
+    };
     // Parse failures leave modules out of the program; name their files.
     for s in &project.sources {
         if !p.mods.iter().any(|m| m.src.path == s.path) {
@@ -387,6 +407,10 @@ fn cmd_check(path: &str) -> Result<bool, String> {
             .as_ref()
             .map(|b| b.lines.iter().filter(|l| l.mark == budget::Mark::Fail).count())
             .unwrap_or(0);
+    let errors = errors + usize::from(page_failure.is_some());
+    if let Some(text) = &page_failure {
+        println!("\n{text}");
+    }
     let warnings = run.checked.diags.iter().filter(|d| !d.is_error()).count();
     // A `!` in the budget is a warning too; the dog notices.
     let budget_warnings = run
@@ -416,7 +440,25 @@ fn cmd_check(path: &str) -> Result<bool, String> {
             }
         );
     }
-    Ok(!run.errors())
+    Ok(!run.errors() && page_failure.is_none())
+}
+
+/// A page that broke in Chrome, pointed at the form that failed when one did, else the top of the page.
+fn page_failure_text(index: &Path, problem: &str) -> String {
+    let src = std::fs::read_to_string(index).unwrap_or_default();
+    let op = problem.split_whitespace().next().unwrap_or("");
+    let (line, text) = src
+        .lines()
+        .enumerate()
+        .find(|(_, l)| op.contains('/') && l.contains(&format!("data-maui=\"{op}\"")))
+        .map(|(i, l)| (i + 1, l))
+        .unwrap_or((1, src.lines().next().unwrap_or("")));
+    let n = line.to_string();
+    let pad = " ".repeat(n.len());
+    format!(
+        "error: the page failed in Chrome: {problem}\n  --> {}:{line}:1\n{pad} |\n{n} | {text}\n{pad} |\n{pad} = fix: run `maui dev`, open the page and read the browser console",
+        index.display()
+    )
 }
 
 /// How an operation's examples and generated inputs went, as `check` shows it.
@@ -787,6 +829,38 @@ fn dev_fingerprint(root: &Path) -> String {
     format!("{:x}", h.finish())
 }
 
+/// The files `maui dev` serves, and `maui check` opens in a browser. `inject` goes before the page's first script.
+fn page_files(project: &Project, run: &Run, inject: &str, version: &str) -> HashMap<String, (String, Vec<u8>)> {
+    let p = &run.checked.program;
+    let pages = read_pages(&project.root);
+    let w = wasm::worker::build(p, &project_name(&project.root), None, &pages);
+    let mut files = HashMap::new();
+    for a in w.assets {
+        let mut body = a.body;
+        if a.content_type.starts_with("text/html") {
+            // dev.js has to run before maui.js, so it goes before the first script, or at the end of <head>.
+            let text = String::from_utf8_lossy(&body).to_string();
+            let at = text.find("<script").or_else(|| text.find("</head>")).unwrap_or(0);
+            body = format!("{}{inject}{}", &text[..at], &text[at..]).into_bytes();
+        }
+        files.insert(a.path, (a.content_type.to_string(), body));
+    }
+    files.insert(
+        "/_maui/host.js".into(),
+        ("text/javascript; charset=utf-8".into(), w.host.into_bytes()),
+    );
+    files.insert(
+        "/_maui/dev.js".into(),
+        ("text/javascript; charset=utf-8".into(), dev_js(version).into_bytes()),
+    );
+    files.insert("/_maui/app.wasm".into(), ("application/wasm".into(), w.wasm));
+    files.insert(
+        "/_maui/schema.json".into(),
+        ("application/json; charset=utf-8".into(), w.schema.into_bytes()),
+    );
+    files
+}
+
 const DEV_INJECT: &str = "<script type=\"module\" src=\"/_maui/dev.js\"></script>\n";
 
 fn dev_build(path: &str) -> DevBuild {
@@ -827,33 +901,7 @@ fn dev_build(path: &str) -> DevBuild {
         }
         return failed(text);
     }
-    let p = &run.checked.program;
-    let pages = read_pages(&project.root);
-    let w = wasm::worker::build(p, &project_name(&project.root), None, &pages);
-    let mut files = HashMap::new();
-    for a in w.assets {
-        let mut body = a.body;
-        if a.content_type.starts_with("text/html") {
-            // dev.js has to run before maui.js, so it goes before the first script, or at the end of <head>.
-            let text = String::from_utf8_lossy(&body).to_string();
-            let at = text.find("<script").or_else(|| text.find("</head>")).unwrap_or(0);
-            body = format!("{}{DEV_INJECT}{}", &text[..at], &text[at..]).into_bytes();
-        }
-        files.insert(a.path, (a.content_type.to_string(), body));
-    }
-    files.insert(
-        "/_maui/host.js".into(),
-        ("text/javascript; charset=utf-8".into(), w.host.into_bytes()),
-    );
-    files.insert(
-        "/_maui/dev.js".into(),
-        ("text/javascript; charset=utf-8".into(), dev_js(&version).into_bytes()),
-    );
-    files.insert("/_maui/app.wasm".into(), ("application/wasm".into(), w.wasm));
-    files.insert(
-        "/_maui/schema.json".into(),
-        ("application/json; charset=utf-8".into(), w.schema.into_bytes()),
-    );
+    let files = page_files(&project, &run, DEV_INJECT, &version);
     DevBuild { files, version }
 }
 
@@ -864,8 +912,191 @@ fn dev_js(version: &str) -> String {
     )
 }
 
-fn cmd_dev(path: &str) -> Result<bool, String> {
+/// Answers one request from `files`. GET only: operations run in the browser tab.
+fn serve_one(mut stream: std::net::TcpStream, files: &HashMap<String, (String, Vec<u8>)>, version: &str) {
     use std::io::{BufRead, BufReader, Write};
+    // One request at a time, so a client that stops sending mustn't hold the server.
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    let mut reader = BufReader::new(&stream);
+    let mut line = String::new();
+    if reader.read_line(&mut line).is_err() {
+        return;
+    }
+    loop {
+        let mut h = String::new();
+        if reader.read_line(&mut h).map(|n| n == 0).unwrap_or(true) || h == "\r\n" || h == "\n" {
+            break;
+        }
+    }
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+    let path_only = target.split(['?', '#']).next().unwrap_or("/");
+    let key = if path_only.ends_with('/') {
+        format!("{path_only}index.html")
+    } else {
+        path_only.to_string()
+    };
+    let (status, ctype, body): (&str, String, Vec<u8>) = if key == "/_maui/version" {
+        ("200 OK", "text/plain".into(), version.as_bytes().to_vec())
+    } else if method != "GET" && method != "HEAD" {
+        (
+            "501 Not Implemented",
+            "application/json".into(),
+            b"{\"error\": \"under maui dev, operations run in the browser tab\", \"fix\": \"open the page in a browser, or call Maui.call in its console\"}\n".to_vec(),
+        )
+    } else if let Some((t, b)) = files.get(&key) {
+        ("200 OK", t.clone(), b.clone())
+    } else {
+        (
+            "404 Not Found",
+            "text/plain; charset=utf-8".into(),
+            format!("no page at {path_only}\n").into_bytes(),
+        )
+    };
+    let head = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    if method != "HEAD" {
+        let _ = stream.write_all(&body);
+    }
+}
+
+const SELFTEST_JS: &str = include_str!("selftest.js");
+const SELFTEST_INJECT: &str = "<script src=\"/_maui/selftest.js\"></script>\n<script type=\"module\" src=\"/_maui/dev.js\"></script>\n";
+const BROWSER_NAMES: [&str; 6] = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "chrome",
+];
+const BROWSER_APPS: [&str; 4] = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+];
+
+/// Chrome, Chromium or Edge, on PATH first and then where installers put them.
+fn find_browser() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for dir in std::env::split_paths(&path) {
+        for name in BROWSER_NAMES {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    BROWSER_APPS.iter().map(PathBuf::from).find(|p| p.is_file())
+}
+
+enum PageRun {
+    Pass(String),
+    Fail(String),
+    Skipped(String),
+}
+
+/// Opens the project's page in headless Chrome, served by this binary with D1 stood in by
+/// localStorage, as under `maui dev`. Passes when the page loads with no script errors, the
+/// presenter shows its first screen and every automatic form gets an answer.
+fn browser_check(project: &Project, run: &Run) -> PageRun {
+    let Some(browser) = find_browser() else {
+        return PageRun::Skipped("not opened in a browser: no Chrome, Chromium or Edge found".into());
+    };
+    let mut files = page_files(project, run, SELFTEST_INJECT, "check");
+    files.insert(
+        "/_maui/selftest.js".into(),
+        ("text/javascript; charset=utf-8".into(), SELFTEST_JS.as_bytes().to_vec()),
+    );
+    // The dev reload poll has nothing to watch here, and would keep Chrome from going quiet.
+    files.insert(
+        "/_maui/dev.js".into(),
+        ("text/javascript; charset=utf-8".into(), wasm::ui::DEV_JS.as_bytes().to_vec()),
+    );
+    let listener = match std::net::TcpListener::bind(("127.0.0.1", 0)) {
+        Ok(l) => l,
+        Err(e) => return PageRun::Skipped(format!("not opened in a browser: {e}")),
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return PageRun::Skipped("not opened in a browser: no local port".into());
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            serve_one(stream, &files, "check");
+        }
+    });
+    let profile = std::env::temp_dir().join(format!("maui-check-{}-{}", std::process::id(), addr.port()));
+    let child = Command::new(&browser)
+        .args([
+            "--headless",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            "--virtual-time-budget=10000",
+            "--dump-dom",
+        ])
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("http://{addr}/"))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => return PageRun::Skipped(format!("not opened in a browser: {} would not start: {e}", browser.display())),
+    };
+    // Chrome gets a minute of real time; a stuck one is stopped.
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < std::time::Duration::from_secs(60) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = std::fs::remove_dir_all(&profile);
+                return PageRun::Fail("Chrome didn't finish loading the page in a minute".into());
+            }
+        }
+    }
+    let mut dom = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        use std::io::Read;
+        let _ = out.read_to_string(&mut dom);
+    }
+    let _ = std::fs::remove_dir_all(&profile);
+    selftest_result(&dom)
+}
+
+/// Reads the element selftest.js left in the page Chrome printed.
+fn selftest_result(dom: &str) -> PageRun {
+    let Some(at) = dom.find("data-maui-selftest=\"") else {
+        return PageRun::Fail("the page never ran maui.js".into());
+    };
+    let rest = &dom[at + "data-maui-selftest=\"".len()..];
+    let verdict = rest.split('"').next().unwrap_or("");
+    let text = rest
+        .find('>')
+        .map(|i| &rest[i + 1..])
+        .and_then(|t| t.split("</pre>").next())
+        .unwrap_or("")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    match verdict {
+        "pass" => PageRun::Pass(text),
+        "waiting" => PageRun::Fail(format!("{text} in 10 seconds")),
+        _ => PageRun::Fail(text),
+    }
+}
+
+fn cmd_dev(path: &str) -> Result<bool, String> {
     use std::net::TcpListener;
     load(path)?;
     let listener = (8787..8800)
@@ -876,59 +1107,13 @@ fn cmd_dev(path: &str) -> Result<bool, String> {
     println!("maui dev: http://{addr}\n  pages and operations run in the browser tab, data stays in that browser");
     println!("  it reloads when a .mz file or anything in pages/ changes. Ctrl-C stops it.");
     for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        // One request at a time, so a client that stops sending mustn't hold the server.
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-        let mut reader = BufReader::new(&stream);
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            continue;
-        }
-        loop {
-            let mut h = String::new();
-            if reader.read_line(&mut h).map(|n| n == 0).unwrap_or(true) || h == "\r\n" || h == "\n" {
-                break;
-            }
-        }
-        let mut parts = line.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let target = parts.next().unwrap_or("/");
-        let path_only = target.split(['?', '#']).next().unwrap_or("/");
-        let key = if path_only.ends_with('/') {
-            format!("{path_only}index.html")
-        } else {
-            path_only.to_string()
-        };
+        let Ok(stream) = stream else { continue };
         let fresh = dev_fingerprint(&load(path).map(|p| p.root).unwrap_or_else(|_| PathBuf::from(path)));
         if fresh != build.version {
             println!("  change seen, checking again");
             build = dev_build(path);
         }
-        let (status, ctype, body): (&str, String, Vec<u8>) = if key == "/_maui/version" {
-            ("200 OK", "text/plain".into(), build.version.clone().into_bytes())
-        } else if method != "GET" && method != "HEAD" {
-            (
-                "501 Not Implemented",
-                "application/json".into(),
-                b"{\"error\": \"under maui dev, operations run in the browser tab\", \"fix\": \"open the page in a browser, or call Maui.call in its console\"}\n".to_vec(),
-            )
-        } else if let Some((t, b)) = build.files.get(&key) {
-            ("200 OK", t.clone(), b.clone())
-        } else {
-            (
-                "404 Not Found",
-                "text/plain; charset=utf-8".into(),
-                format!("no page at {path_only}\n").into_bytes(),
-            )
-        };
-        let head = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n",
-            body.len()
-        );
-        let _ = stream.write_all(head.as_bytes());
-        if method != "HEAD" {
-            let _ = stream.write_all(&body);
-        }
+        serve_one(stream, &build.files, &build.version);
     }
     Ok(true)
 }

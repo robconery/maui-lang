@@ -186,6 +186,106 @@ fn the_teller_demo_checks_its_page() {
     assert!(ok, "{out}");
     assert!(out.contains("pages/index.html"), "{out}");
     assert!(out.contains("✓ checked against the operations"), "{out}");
+    // With a Chrome on the machine the page is opened for real; without one the check says so.
+    assert!(
+        out.contains("✓ opened in Chrome: the presenter showed its first screen")
+            || out.contains("- not opened in a browser: no Chrome, Chromium or Edge found"),
+        "{out}"
+    );
+}
+
+/// `maui check` opens the page in Chrome. A stand-in `google-chrome` on the PATH prints the page
+/// the way `--dump-dom` would, so each answer selftest.js can leave is checked.
+#[cfg(unix)]
+fn check_with_browser(name: &str, dom: &str) -> (bool, String, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch(name);
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let app = d.join("app");
+    std::fs::create_dir_all(app.join("pages")).unwrap();
+    for f in ["account.mz", "money.mz", "teller.mz", "pages/index.html", "pages/teller.css"] {
+        std::fs::copy(root().join("demo/teller").join(f), app.join(f)).unwrap();
+    }
+    let log = d.join("chrome.log");
+    let chrome = format!("#!/bin/sh\necho \"$*\" > \"{}\"\ncat <<'PAGE'\n{dom}\nPAGE\n", log.display());
+    let f = bin.join("google-chrome");
+    std::fs::write(&f, chrome).unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_maui"))
+        .args(["check", "."])
+        .current_dir(&app)
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), text, std::fs::read_to_string(&log).unwrap_or_default())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_page_opens_in_headless_chrome() {
+    let (ok, out, args) = check_with_browser(
+        "chrome-pass",
+        r#"<html><body><pre hidden="" data-maui-selftest="pass" data-maui-answered="1">the presenter showed its first screen</pre></body></html>"#,
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("pages/index.html        ✓ opened in Chrome: the presenter showed its first screen"),
+        "{out}"
+    );
+    assert!(args.contains("--headless") && args.contains("--dump-dom"), "{args}");
+    assert!(args.contains("http://127.0.0.1:"), "{args}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_form_that_fails_in_chrome_is_pointed_at() {
+    let (ok, out, _) = check_with_browser(
+        "chrome-form",
+        r#"<pre data-maui-selftest="fail">account/everyone failed when the page opened: no &lt;DB&gt; binding</pre>"#,
+    );
+    assert!(!ok, "{out}");
+    assert!(out.contains("✗ failed in Chrome"), "{out}");
+    assert!(
+        out.contains("error: the page failed in Chrome: account/everyone failed when the page opened: no <DB> binding"),
+        "{out}"
+    );
+    assert!(out.contains("pages/index.html:21:1"), "{out}");
+    assert!(
+        out.contains("= fix: run `maui dev`, open the page and read the browser console"),
+        "{out}"
+    );
+    assert!(out.contains("1 error"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_page_that_never_settles_fails() {
+    let (ok, out, _) = check_with_browser(
+        "chrome-wait",
+        r#"<pre data-maui-selftest="waiting">the presenter's start query never finished</pre>"#,
+    );
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("error: the page failed in Chrome: the presenter's start query never finished in 10 seconds"),
+        "{out}"
+    );
+    assert!(out.contains("pages/index.html:1:1"), "{out}");
+    assert!(out.contains("= fix: run `maui dev`"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_page_without_maui_js_fails() {
+    let (ok, out, _) = check_with_browser("chrome-none", "<html><body>hello</body></html>");
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("error: the page failed in Chrome: the page never ran maui.js"),
+        "{out}"
+    );
+    assert!(out.contains("= fix: run `maui dev`"), "{out}");
 }
 
 #[test]
