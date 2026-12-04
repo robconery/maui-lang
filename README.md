@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/maui.svg" width="160" alt="Maui, a little brown French bulldog with bat ears, an orange collar and a tag with a check mark">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/maui-logo-dark.png">
+    <img src="docs/assets/maui-logo.png" width="420" alt="maui: a French bulldog's face next to the word maui, with a wave underneath">
+  </picture>
 </p>
 
 # Maui
@@ -7,6 +10,10 @@
 Maui is a small compiled language that AI agents write and people read. One file holds the architecture, the contract, the tests and what's been verified, top to bottom. The compiler rejects anything that breaks the declared architecture or the contract, compiles what passes straight to WebAssembly, and ships it to Cloudflare Workers on the free plan.
 
 It's named after my little brown French bulldog, who also reads everything I write and approves of very little of it. The compiler takes after the dog: it reads every line, it is hard to impress, and it only says `Maui approves.` when there is nothing left to warn about. Until then you get `Maui approves, mostly.`
+
+<p align="center">
+  <img src="docs/assets/maui-surf.png" width="440" alt="Maui the French bulldog in a Hawaiian shirt and bandana, giving the side-eye next to a surfboard, a wave and a terminal prompt">
+</p>
 
 > **Status: v0, experimental.** The compiler builds, checks and runs everything below, and the Worker runs locally against D1. Nothing here is stable yet, and the syntax will change if agents struggle to write it.
 
@@ -35,7 +42,7 @@ This is `maui read examples/account.mz`. The marks in the left margin come from 
   command withdraw amount is Money, from: account
     writes Ledger
     expects 2000 a day
-~   requires can_withdraw amount, from: account
+~   requires can_withdraw amount, from: account because "there is not enough money"
 ~   ensures  account.balance == before.balance - amount
 ~   ensures  account.balance >= 0
 ✓   example
@@ -45,7 +52,7 @@ This is `maui read examples/account.mz`. The marks in the left margin come from 
 ✓   example overdraft
       given account.balance == 100
       withdraw 500, from: account
-      then rejected
+      then rejected because "there is not enough money"
     does
       Ledger.save account with balance: account.balance - amount
 ```
@@ -53,7 +60,7 @@ This is `maui read examples/account.mz`. The marks in the left margin come from 
 Read it top to bottom:
 
 - **Architecture** is the header. `Account` owns one type, may depend on `Money`, and reaches the outside world only through the `Ledger` port. Anything in a body that isn't declared there is a compile error.
-- **Contract** is the `requires` and `ensures` lines.
+- **Contract** is the `requires` and `ensures` lines. A `because` on a `requires` line is what a caller hears when the call is turned away, and an example can insist on it: `then rejected because "there is not enough money"` only passes when that rule is the one that said no.
 - **Tests** are the `example` blocks. They're ordinary Maui, so there's no test file and no glue.
 - **Verification** is the margin. ✓ means an exact check passed. ~ means tested on the examples and on generated inputs, but not proved. ✗ means it failed and the build stopped.
 - **The body** comes last, under `does`.
@@ -150,7 +157,7 @@ The first build takes a few minutes, mostly Wasmtime. Then:
 security add-generic-password -s maui -a cloudflare -w
 ```
 
-Paste a token with Workers and D1 edit rights. Every query and command is exposed at `POST /module/operation`, JSON in and JSON out, and `GET /` lists them.
+Paste a token with Workers and D1 edit rights. Every query and command is exposed at `POST /module/operation`, JSON in and JSON out, and `GET /` lists them. A call that breaks a `requires` gets a 422 with the reason, such as `{"rejected": true, "reason": "there is not enough money"}`.
 
 There's no auth on those endpoints yet. Don't deploy anything you care about until that's designed.
 
