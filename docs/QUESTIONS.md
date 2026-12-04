@@ -71,3 +71,10 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 - **Deploy tool:** the generated Worker is deployed with `npx wrangler`. Wrangler isn't bundled, so `maui deploy` needs Node.
 - **An empty `uses`** line is not allowed. Leave it out.
 - **`maui ship`** is not built. It errors with a note that it's planned; embedding Jujutsu is a large dependency to add without asking.
+
+## Questions from the install work
+
+- **Prebuilt binaries:** a `v*` tag builds `maui` for macOS (Apple silicon and Intel), Linux (x86_64 and arm64, glibc from Ubuntu 22.04) and Windows x86_64, and publishes them as a GitHub prerelease with a SHA-256 file each. Linux musl builds were left out until someone needs them.
+- **Install location:** `install.sh` installs to `~/.local/bin` with no options, since the spec names none. It always takes the latest release.
+- **Deploy outside macOS:** the keychain lookup uses macOS `security`, so `maui check` works everywhere but `maui deploy` only works on a Mac today. Linux and Windows need their own keychain lookup.
+- **No `--version`:** the spec names no flags, so the installer doesn't call one.

@@ -126,19 +126,32 @@ The limits live in [`targets/cloudflare-free.limits`](targets/cloudflare-free.li
 
 ## Getting started
 
-You need Rust (stable) to build the compiler, and Node.js if you want to run or deploy the Worker with Wrangler.
+On macOS or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/robconery/maui-lang/main/install.sh | sh
+```
+
+That downloads one prebuilt binary for your machine from [GitHub Releases](https://github.com/robconery/maui-lang/releases), checks its SHA-256, and puts it in `~/.local/bin`. On Windows, download `maui-x86_64-pc-windows-msvc.zip` from the same page and put `maui.exe` on your PATH. Then:
+
+```bash
+maui new hello
+maui check hello
+```
+
+`maui check` needs nothing else installed. `maui deploy` also needs Node.js, because it runs Cloudflare's Wrangler through `npx`.
+
+### Building from source
+
+You need Rust (stable).
 
 ```bash
 git clone https://github.com/robconery/maui-lang.git
 cd maui-lang
-cargo build --release
+cargo install --path crates/cli
 ```
 
-The first build takes a few minutes, mostly Wasmtime. Then:
-
-```bash
-./target/release/maui check examples
-```
+The first build takes a few minutes, mostly Wasmtime. Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) whenever a `v*` tag is pushed.
 
 | Command | What it does |
 | --- | --- |
