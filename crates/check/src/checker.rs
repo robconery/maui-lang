@@ -1822,11 +1822,18 @@ impl<'a> Typer<'a> {
                 Stmt::Expr(e) => {
                     if is_query {
                         if !(value && last) {
-                            let _ = self.err::<()>(
-                                e.span,
-                                "only the last line of a query body is its value",
-                                "name this value with `let`, or remove it",
-                            );
+                            // A write here is the more useful error to show.
+                            let write_err = match &e.kind {
+                                ExprKind::Call(t, args) => self.call(t, args, e.span, true).is_err(),
+                                _ => false,
+                            };
+                            if !write_err {
+                                let _ = self.err::<()>(
+                                    e.span,
+                                    "only the last line of a query body is its value",
+                                    "name this value with `let`, or remove it",
+                                );
+                            }
                             Err(())
                         } else {
                             match self.expr(e, want) {

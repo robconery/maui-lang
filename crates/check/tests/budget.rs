@@ -1,0 +1,190 @@
+//! The free plan budget report: every limit comes from the limits text, never from the compiler.
+
+use std::collections::HashMap;
+
+use check::budget::{self, Limits, Mark, Measured};
+use syntax::Source;
+
+const LIMITS: &str = include_str!("../../../targets/cloudflare-free.limits");
+
+const COUNTER: &str = "module Counter
+  owns Counter
+    id     Id
+    count  Int
+  port Counters
+    query find id
+      returns Counter or none
+    command save counter
+
+query lookup id
+  returns Counter or none
+  reads Counters
+  does
+    Counters.find id
+
+command add amount is Int, to: counter
+  writes Counters
+  expects EXPECTS a day
+  requires amount > 0
+  does
+    Counters.save counter with count: counter.count + amount
+";
+
+fn program(expects: Option<u64>) -> check::ir::Program {
+    let text = match expects {
+        Some(n) => COUNTER.replace("EXPECTS", &n.to_string()),
+        None => COUNTER.replace("  expects EXPECTS a day\n", ""),
+    };
+    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    let shown: Vec<String> = c.diags.iter().map(|d| d.to_string()).collect();
+    assert!(!c.has_errors(), "{}", shown.join("\n"));
+    c.program
+}
+
+fn limits(overrides: &[(&str, &str)]) -> Limits {
+    let mut text = LIMITS.to_string();
+    for (k, v) in overrides {
+        text = text
+            .lines()
+            .map(|l| {
+                if l.split_whitespace().next() == Some(k) {
+                    format!("{k} {v}")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    Limits::parse("test.limits", &text).unwrap()
+}
+
+fn measured(fuel: u64, ops: usize) -> Measured {
+    Measured {
+        fuel: (0..ops).map(|op| (op, fuel)).collect::<HashMap<_, _>>(),
+        memory_bytes: 64 * 1024,
+        worker_bytes: 20 * 1024,
+    }
+}
+
+fn line<'a>(r: &'a budget::Report, label: &str) -> &'a budget::Line {
+    r.lines
+        .iter()
+        .find(|l| l.label == label)
+        .unwrap_or_else(|| panic!("no {label} line in {:?}", r.lines))
+}
+
+#[test]
+fn writes_without_expects_warn_with_capacity() {
+    let p = program(None);
+    let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
+    let w = line(&r, "Writes");
+    assert_eq!(w.mark, Mark::Warn);
+    assert_eq!(w.text, "Counter.add caps at 100,000 calls a day");
+    assert_eq!(
+        w.fix.as_deref(),
+        Some("declare `expects N a day` on add to turn this into pass or fail")
+    );
+    assert!(!r.has_errors());
+}
+
+#[test]
+fn expects_under_the_cap_passes() {
+    let p = program(Some(2000));
+    let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
+    let w = line(&r, "Writes");
+    assert_eq!(w.mark, Mark::Pass);
+    assert_eq!(w.text, "Counter.add expects 2,000 of 100,000 calls a day");
+}
+
+#[test]
+fn expects_over_the_cap_fails() {
+    let p = program(Some(2000));
+    let r = budget::report(&p, &limits(&[("d1_rows_written_per_day", "1000")]), &measured(1000, p.ops.len()));
+    let w = line(&r, "Writes");
+    assert_eq!(w.mark, Mark::Fail);
+    assert_eq!(w.text, "Counter.add expects 2,000 calls a day, the free plan allows 1,000");
+    assert_eq!(w.fix.as_deref(), Some("move to the Workers paid plan, or lower `expects`"));
+    assert!(r.has_errors());
+}
+
+#[test]
+fn queries_over_the_per_request_limit_fail() {
+    let p = program(None);
+    let r = budget::report(&p, &limits(&[("d1_queries_per_request", "0")]), &measured(1000, p.ops.len()));
+    let q = r
+        .lines
+        .iter()
+        .find(|l| l.label == "Queries" && l.mark == Mark::Fail)
+        .expect("a failing Queries line");
+    assert!(q.text.ends_with("queries, limit is 0 per request"), "{}", q.text);
+    assert_eq!(
+        q.fix.as_deref(),
+        Some("page it: split the work so each call makes fewer storage calls")
+    );
+}
+
+#[test]
+fn cpu_comes_from_measured_instructions_and_the_limits_file() {
+    let p = program(None);
+    // 100,000 instructions per ms in the limits file; lookup reads once, so it runs twice.
+    let r = budget::report(&p, &limits(&[]), &measured(100_000, p.ops.len()));
+    let c = line(&r, "CPU");
+    assert_eq!(c.mark, Mark::Pass);
+    assert_eq!(c.text, "2.000 of 10 ms per call (measured)");
+
+    let r = budget::report(&p, &limits(&[("cpu_ms_per_request", "1")]), &measured(100_000, p.ops.len()));
+    let c = line(&r, "CPU");
+    assert_eq!(c.mark, Mark::Fail);
+    assert_eq!(c.text, "Counter.lookup can use 2.000 ms, limit is 1 ms per call (measured)");
+    assert_eq!(
+        c.fix.as_deref(),
+        Some("do less per call: split the operation, or shorten its lists")
+    );
+}
+
+#[test]
+fn memory_and_size_limits_fail_with_a_fix() {
+    let p = program(None);
+    let mut m = measured(1000, p.ops.len());
+    m.memory_bytes = 2 * 1024 * 1024;
+    m.worker_bytes = 2 * 1024 * 1024;
+    let r = budget::report(&p, &limits(&[("memory_mb", "1"), ("worker_size_mib", "1")]), &m);
+    assert_eq!(line(&r, "Memory").mark, Mark::Fail);
+    assert_eq!(line(&r, "Memory").fix.as_deref(), Some("shorten the lists this module holds"));
+    assert_eq!(line(&r, "Size").mark, Mark::Fail);
+    assert_eq!(line(&r, "Size").fix.as_deref(), Some("split the project into two Workers"));
+}
+
+#[test]
+fn render_puts_the_fix_under_each_line() {
+    let p = program(None);
+    let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
+    let text = budget::render(&p, &r);
+    assert!(text.starts_with("Free plan budget\n"), "{text}");
+    assert!(text.contains("! Writes    Counter.add caps at 100,000 calls a day\n"), "{text}");
+    assert!(text.contains("fix: declare `expects N a day` on add"), "{text}");
+}
+
+#[test]
+fn limits_file_errors_end_with_a_fix() {
+    let cases = [
+        ("cpu_ms_per_request\n", "test.limits:1: a limit line is `name number`"),
+        ("cpu_ms_per_request ten\n", "test.limits:1: `ten` is not a whole number"),
+        ("note nothing here\n", "test.limits: missing `requests_per_day`"),
+    ];
+    for (text, want) in cases {
+        let e = Limits::parse("test.limits", text).unwrap_err();
+        let mut lines = e.lines();
+        assert_eq!(lines.next(), Some(want));
+        let last = lines.last().unwrap_or_default();
+        assert!(last.trim_start().starts_with("fix: "), "{e}");
+    }
+}
+
+#[test]
+fn the_shipped_limits_file_parses() {
+    let l = Limits::parse("cloudflare-free.limits", LIMITS).unwrap();
+    assert_eq!(l.get("cpu_ms_per_request"), 10);
+    assert_eq!(l.get("d1_queries_per_request"), 50);
+}

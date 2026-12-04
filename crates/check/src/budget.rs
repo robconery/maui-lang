@@ -24,9 +24,17 @@ impl Limits {
             }
             let mut parts = line.split_whitespace();
             let (Some(k), Some(v), None) = (parts.next(), parts.next(), parts.next()) else {
-                return Err(format!("{path}:{}: a limit line is `name number`", i + 1));
+                return Err(format!(
+                    "{path}:{}: a limit line is `name number`\n  fix: write it as `cpu_ms_per_request 10`, or start it with `note`",
+                    i + 1
+                ));
             };
-            let v: u64 = v.parse().map_err(|_| format!("{path}:{}: `{v}` is not a whole number", i + 1))?;
+            let v: u64 = v.parse().map_err(|_| {
+                format!(
+                    "{path}:{}: `{v}` is not a whole number\n  fix: write the limit as digits only, as in `100000`",
+                    i + 1
+                )
+            })?;
             values.insert(k.to_string(), v);
         }
         let l = Limits {
@@ -35,7 +43,9 @@ impl Limits {
         };
         for k in REQUIRED {
             if !l.values.contains_key(*k) {
-                return Err(format!("{path}: missing `{k}`"));
+                return Err(format!(
+                    "{path}: missing `{k}`\n  fix: add a `{k} N` line with the number Cloudflare publishes"
+                ));
             }
         }
         Ok(l)
