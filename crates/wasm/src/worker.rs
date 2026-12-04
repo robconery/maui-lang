@@ -87,10 +87,22 @@ fn schema(p: &Program) -> String {
             TypeKind::Wrap(_) => format!(r#"{{"name":{},"fields":[]}}"#, q(&t.name)),
         })
         .collect();
+    let load = |i: OpId| -> String {
+        let parts: Vec<String> = check::budget::loaders(p, i)
+            .iter()
+            .map(|(prm, pid)| {
+                let po = &p.port_ops[*pid];
+                let (rid, f) = po.key_field.expect("a loader has a key");
+                format!(r#"{{"param":{prm},"table":{},"key":{}}}"#, q(&po.port), q(&p.fields(rid)[f].0))
+            })
+            .collect();
+        format!("[{}]", parts.join(","))
+    };
     let ops: Vec<String> = p
         .ops
         .iter()
-        .map(|o| {
+        .enumerate()
+        .map(|(i, o)| {
             let params: Vec<String> = o
                 .params
                 .iter()
@@ -104,7 +116,7 @@ fn schema(p: &Program) -> String {
                 })
                 .collect();
             format!(
-                r#"{{"module":{},"name":{},"export":{},"kind":{},"params":[{}],"returns":{},"owned":{}}}"#,
+                r#"{{"module":{},"name":{},"export":{},"kind":{},"params":[{}],"returns":{},"owned":{},"reads":{},"load":{}}}"#,
                 q(&p.mods[o.module].name),
                 q(&o.name),
                 q(&o.export_name(&p.mods)),
@@ -112,6 +124,8 @@ fn schema(p: &Program) -> String {
                 params.join(","),
                 o.returns.as_ref().map(|r| ty(p, r)).unwrap_or("null".into()),
                 o.owned_param.map(|i| i.to_string()).unwrap_or("null".into()),
+                check::budget::request_io(p, i).reads,
+                load(i),
             )
         })
         .collect();

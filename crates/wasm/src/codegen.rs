@@ -83,6 +83,8 @@ struct Fx {
     /// In a command: the local holding the latest saved owned value.
     saved: Option<u32>,
     owned_ty: Option<Ty>,
+    /// The name of the parameter holding the owned value.
+    owned_name: Option<String>,
 }
 
 impl Fx {
@@ -454,6 +456,7 @@ impl<'a> Gen<'a> {
             mode: Mode::Normal,
             saved: None,
             owned_ty: op.owned_param.map(|i| op.params[i].ty.clone()),
+            owned_name: op.owned_param.map(|i| op.params[i].name.clone()),
         };
         let before = fx.f.local();
         if let Some(i) = op.owned_param {
@@ -507,6 +510,7 @@ impl<'a> Gen<'a> {
             mode: Mode::Req,
             saved: None,
             owned_ty: None,
+            owned_name: None,
         };
         let n = fx.f.local();
         for (r, _) in &op.requires {
@@ -526,6 +530,7 @@ impl<'a> Gen<'a> {
             mode: Mode::Then,
             saved: None,
             owned_ty: None,
+            owned_name: None,
         };
         fx.scope.push(("result".into(), np));
         self.ex(&mut fx, t);
@@ -560,14 +565,20 @@ impl<'a> Gen<'a> {
                         let cop = &self.p.ops[*callee];
                         let rebind = match cop.owned_param {
                             Some(k) if cop.kind == OpKind::Command => match &args[k].k {
-                                K::Var(v) => Some(fx.lookup(v)),
+                                K::Var(v) => Some((fx.lookup(v), v.clone())),
                                 _ => None,
                             },
                             _ => None,
                         };
                         match rebind {
-                            Some(l) => {
+                            Some((l, v)) => {
                                 fx.f.set(l);
+                                // The callee saved this command's own value: that is now its after-value.
+                                if let (Some(s), Some(own)) = (fx.saved, fx.owned_name.as_ref()) {
+                                    if *own == v {
+                                        fx.f.get(l).set(s);
+                                    }
+                                }
                             }
                             None => {
                                 fx.f.drop_();

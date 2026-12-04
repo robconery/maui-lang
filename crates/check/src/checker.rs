@@ -932,7 +932,8 @@ impl Ck {
             }
             // A command saves its owned value at most once.
             if self.p.ops[id].kind == OpKind::Command {
-                let n = saves(&self.p, &self.p.ops[id].body);
+                let op = &self.p.ops[id];
+                let n = saves(&self.p, &op.body, op.owned_param.map(|i| op.params[i].name.as_str()));
                 if n > 1 {
                     let span = self.p.ops[id].span;
                     let name = self.p.ops[id].name.clone();
@@ -1102,16 +1103,27 @@ fn named_types(t: &Ty, out: &mut HashSet<TypeId>) {
     }
 }
 
-/// The most port writes any path through a body makes.
-pub fn saves(p: &Program, stmts: &[TStmt]) -> usize {
+/// The most port writes any path through a body makes, counting saves made by a called command
+/// when it is handed `owned`, the value this command owns.
+pub fn saves(p: &Program, stmts: &[TStmt], owned: Option<&str>) -> usize {
     let mut n = 0;
     for s in stmts {
         match s {
             TStmt::Expr(TExpr { k: K::Port(id, _), .. }) if p.port_ops[*id].kind == OpKind::Command => n += 1,
+            TStmt::Expr(TExpr {
+                k: K::Call(callee, args), ..
+            }) => {
+                let c = &p.ops[*callee];
+                if let (OpKind::Command, Some(k), Some(name)) = (c.kind, c.owned_param, owned) {
+                    if matches!(&args[k].k, K::Var(v) if v == name) {
+                        n += saves(p, &c.body, Some(&c.params[k].name));
+                    }
+                }
+            }
             TStmt::When(arms, other) => {
-                let mut best = other.as_ref().map(|o| saves(p, o)).unwrap_or(0);
+                let mut best = other.as_ref().map(|o| saves(p, o, owned)).unwrap_or(0);
                 for (_, b) in arms {
-                    best = best.max(saves(p, b));
+                    best = best.max(saves(p, b, owned));
                 }
                 n += best;
             }
@@ -1169,6 +1181,15 @@ impl<'a> Typer<'a> {
         }
         if let Some(r) = self.opi().returns.clone() {
             self.scope.push(("result".into(), r));
+        }
+    }
+
+    /// Inside a branch where these names were compared with `none`, they have the type underneath.
+    fn narrow(&mut self, names: &[String]) {
+        for name in names {
+            if let Some(Ty::Opt(inner)) = self.lookup(name) {
+                self.scope.push((name.clone(), *inner));
+            }
         }
     }
 
@@ -1336,7 +1357,7 @@ impl<'a> Typer<'a> {
                     Ty::Opt(_) => self.err(
                         f.span,
                         format!("this value may be none, so `.{}` can't be read", f.text),
-                        "compare it with `none` first; reading a maybe-missing value is not supported in v0",
+                        "name it with `let`, then read it inside `when name != none`",
                     ),
                     t => {
                         let shown = self.show(t);
@@ -1431,7 +1452,19 @@ impl<'a> Typer<'a> {
         match op {
             BinOp::And | BinOp::Or => {
                 let a = self.bool_expr(l)?;
-                let b = self.bool_expr(r)?;
+                // The right side runs only when the left decided nothing: after `x != none and`,
+                // or after `x == none or`, `x` is known.
+                let n = self.scope.len();
+                let known = none_tests(l, if op == BinOp::And { BinOp::Ne } else { BinOp::Eq });
+                let known = if op == BinOp::Or && !matches!(&l.kind, ExprKind::Bin(BinOp::Eq, ..)) {
+                    vec![]
+                } else {
+                    known
+                };
+                self.narrow(&known);
+                let b = self.bool_expr(r);
+                self.scope.truncate(n);
+                let b = b?;
                 let k = if op == BinOp::And {
                     K::And(Box::new(a), Box::new(b))
                 } else {
@@ -1900,9 +1933,19 @@ impl<'a> Typer<'a> {
                     } else {
                         let mut tarms = Vec::new();
                         let mut bad = false;
+                        // Names known not to be none: after an earlier `when x == none` arm, and inside `when x != none`.
+                        let mut cleared: Vec<String> = Vec::new();
                         for (c, body) in arms {
                             let cond = self.bool_expr(c);
                             let n = self.scope.len();
+                            let mut here = cleared.clone();
+                            here.extend(none_tests(c, BinOp::Ne));
+                            self.narrow(&here);
+                            if let [x] = none_tests(c, BinOp::Eq).as_slice() {
+                                if matches!(&c.kind, ExprKind::Bin(BinOp::Eq, ..)) {
+                                    cleared.push(x.clone());
+                                }
+                            }
                             let b = self.stmts(body, is_query, want, true);
                             self.scope.truncate(n);
                             match (cond, b) {
@@ -1913,6 +1956,7 @@ impl<'a> Typer<'a> {
                         let o = match other {
                             Some(body) => {
                                 let n = self.scope.len();
+                                self.narrow(&cleared);
                                 let b = self.stmts(body, is_query, want, true);
                                 self.scope.truncate(n);
                                 match b {
@@ -2131,5 +2175,22 @@ impl<'a> Typer<'a> {
                 Ok(Given::Set(p, v))
             }
         }
+    }
+}
+
+/// The names a condition compares with `none` using `op`, as `x != none` or `a != none and b != none`.
+/// Only `and` joins count, since `or` doesn't make either side true.
+fn none_tests(c: &Expr, op: BinOp) -> Vec<String> {
+    match &c.kind {
+        ExprKind::Bin(BinOp::And, l, r) if op == BinOp::Ne => {
+            let mut v = none_tests(l, op);
+            v.extend(none_tests(r, op));
+            v
+        }
+        ExprKind::Bin(o, l, r) if *o == op => match (&l.kind, &r.kind) {
+            (ExprKind::Name(x), ExprKind::None) | (ExprKind::None, ExprKind::Name(x)) => vec![x.clone()],
+            _ => vec![],
+        },
+        _ => vec![],
     }
 }

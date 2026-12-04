@@ -44,6 +44,9 @@ const EXAMPLE_TRIES: usize = 6000;
 const REJECT_SEARCH: usize = 400;
 const GENERATED_RUNS: usize = 100;
 const GENERATED_TRIES: usize = 6000;
+/// List length for the worst-case run; the result is scaled up to each list's stated maximum.
+const FULL_LIST: u64 = 200;
+const FULL_TRIES: usize = 200;
 
 #[derive(Default)]
 struct Host {
@@ -59,6 +62,11 @@ pub struct Runner<'a> {
     instance: Instance,
     memory: Memory,
     rng: u64,
+    /// Whole numbers written in the operation being checked, and their neighbours, so generated
+    /// inputs reach the edges its contract names.
+    edges: Vec<i64>,
+    /// When set, every list is generated this long (or its stated maximum, if shorter).
+    full: Option<u64>,
 }
 
 struct Outcome {
@@ -105,6 +113,11 @@ impl<'a> Runner<'a> {
                         if let (Some((_, field)), Some(kt)) = (info.key_field, key_ty.as_ref()) {
                             let key = args[0].unwrap_i64();
                             let mem = caller.get_export("memory").and_then(|e| e.into_memory()).unwrap();
+                            // A stored row always has the key it was found by, so the stand-in row takes the key asked for.
+                            if out != 0 {
+                                let at = out as usize + 8 * field;
+                                mem.data_mut(&mut caller)[at..at + 8].copy_from_slice(&key.to_le_bytes());
+                            }
                             let data = mem.data(&caller);
                             let writes = caller.data().writes.clone();
                             for (w, ptr) in writes.iter().rev() {
@@ -139,6 +152,8 @@ impl<'a> Runner<'a> {
             instance,
             memory,
             rng: 0x9e37_79b9_7f4a_7c15,
+            edges: Vec::new(),
+            full: None,
         })
     }
 
@@ -222,6 +237,10 @@ impl<'a> Runner<'a> {
                     self.gen(inner)
                 }
             }
+            Ty::List(inner, max) if self.full.is_some() => {
+                let n = (*max as u64).min(self.full.unwrap_or(0)) as usize;
+                Val::List((0..n).map(|_| self.gen(inner)).collect())
+            }
             Ty::List(inner, max) => {
                 let n = (self.rand() % (*max as u64).min(3) + 1) as usize;
                 let n = if self.rand().is_multiple_of(5) { 0 } else { n };
@@ -232,10 +251,23 @@ impl<'a> Runner<'a> {
     }
 
     fn gen_int(&mut self) -> i64 {
-        if self.rand().is_multiple_of(4) {
-            (self.rand() % 2000) as i64
-        } else {
-            self.pick(&[0, 1, 2, 3, 5, 10, 20, 30, 50, 99, 100, 500, 1000, -1, -5])
+        match self.rand() % 8 {
+            0 | 1 => (self.rand() % 2000) as i64,
+            // Any size: a random number of digits, either sign.
+            2 => {
+                let digits = (self.rand() % 15) as u32;
+                let n = (self.rand() % 10u64.pow(digits + 1)) as i64;
+                if self.rand().is_multiple_of(3) {
+                    -n
+                } else {
+                    n
+                }
+            }
+            3 | 4 if !self.edges.is_empty() => {
+                let edges = self.edges.clone();
+                self.pick(&edges)
+            }
+            _ => self.pick(&[0, 1, 2, 3, 5, 10, 20, 30, 50, 99, 100, 500, 1000, -1, -5]),
         }
     }
 
@@ -383,6 +415,15 @@ impl<'a> Runner<'a> {
             ..Default::default()
         };
         let label = info.export_name(&p.mods);
+        let mut edges = Vec::new();
+        check::ir::visit(info, &mut |e| {
+            if let check::ir::K::Int(n) = e.k {
+                edges.extend([n.saturating_sub(1), n, n.saturating_add(1)]);
+            }
+        });
+        edges.sort_unstable();
+        edges.dedup();
+        self.edges = edges;
         for (k, ex) in info.examples.iter().enumerate() {
             self.seed(&format!("{label}:example:{k}"));
             let ok = self.check_example(op, k, ex, &mut rep);
@@ -460,7 +501,47 @@ impl<'a> Runner<'a> {
                 break;
             }
         }
+        // Lists: run once with every list long, then scale the instructions up to the stated maximums.
+        if rep.diags.is_empty() {
+            if let Some(fuel) = self.full_lists_fuel(op) {
+                rep.max_fuel = rep.max_fuel.max(fuel);
+            }
+        }
+        // A contract tested on no inputs would show ~ while claiming nothing.
+        if rep.generated == 0 && rep.diags.is_empty() {
+            rep.diags.push(src.error(
+                info.span,
+                format!("no generated input meets every `requires` of {}, so nothing was tested", info.name),
+                "check the `requires` lines can all be true at once, or loosen one",
+            ));
+        }
         rep
+    }
+
+    /// Worst-case instructions for an operation that takes lists, or None if it takes none.
+    fn full_lists_fuel(&mut self, op: OpId) -> Option<u64> {
+        let params: Vec<Ty> = self.p.ops[op].params.iter().map(|p| p.ty.clone()).collect();
+        let worst: u64 = params.iter().map(|t| list_items(self.p, t, u64::MAX)).fold(0, u64::saturating_add);
+        if worst == 0 {
+            return None;
+        }
+        let ran: u64 = params.iter().map(|t| list_items(self.p, t, FULL_LIST)).sum::<u64>().max(1);
+        self.full = Some(FULL_LIST);
+        let mut fuel = None;
+        for _ in 0..FULL_TRIES {
+            let (env, mocks) = self.gen_inputs(op);
+            let ptrs = self.prepare(&env, &mocks);
+            if self.requires_failing(op, &ptrs) != Ok(0) {
+                continue;
+            }
+            if let Ok(out) = self.run(op, &ptrs) {
+                fuel = Some(out.fuel);
+            }
+            break;
+        }
+        self.full = None;
+        // Linear in the number of items: a total core touches each item a bounded number of times.
+        fuel.map(|f| (f as u128 * worst as u128 / ran as u128).min(u64::MAX as u128) as u64)
     }
 
     fn check_example(&mut self, op: OpId, k: usize, ex: &ExampleInfo, rep: &mut OpReport) -> bool {
@@ -795,5 +876,22 @@ pub fn show_val(p: &Program, t: &Ty, v: &Val) -> String {
             }
         }
         _ => format!("{v:?}"),
+    }
+}
+
+/// How many list items a value of this type holds when every list is `cap` long (or its maximum).
+fn list_items(p: &Program, t: &Ty, cap: u64) -> u64 {
+    match t {
+        Ty::List(inner, max) => {
+            let n = (*max as u64).min(cap);
+            n.saturating_mul(1u64.saturating_add(list_items(p, inner, cap)))
+        }
+        Ty::Opt(inner) => list_items(p, inner, cap),
+        Ty::Record(id) => p
+            .fields(*id)
+            .iter()
+            .map(|(_, ft)| list_items(p, ft, cap))
+            .fold(0, u64::saturating_add),
+        _ => 0,
     }
 }

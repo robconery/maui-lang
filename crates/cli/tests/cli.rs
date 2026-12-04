@@ -73,6 +73,13 @@ fn architecture_fixtures() {
 }
 
 #[test]
+fn a_module_using_a_failed_one_is_not_shown_as_checked() {
+    let (_, out) = maui(&root(), &["check", "tests/arch/dependency_cycle/fail"]);
+    assert!(out.contains("Bb                      ✗ uses Aa, which failed"), "{out}");
+    assert!(!out.contains("✓ checked"), "{out}");
+}
+
+#[test]
 fn examples_check_clean() {
     let (ok, out) = maui(&root(), &["check", "examples"]);
     assert!(ok, "{out}");

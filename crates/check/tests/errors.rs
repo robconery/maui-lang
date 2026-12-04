@@ -746,7 +746,7 @@ fn owned_type_and_cohesion_warnings() {
     warn(
         &[("account.x", &src)],
         "query twice neither takes nor returns Account",
-        "take or return a Account",
+        "take or return an Account",
     );
     warn(
         &[("account.x", &src)],
@@ -775,7 +775,7 @@ fn standard_format() {
 fn value_errors() {
     err1(
         &base("requires amount > 0", "requires amount"),
-        "this is a Int, but a condition must be true or false",
+        "this is an Int, but a condition must be true or false",
         "compare it",
     );
     err1(
@@ -811,7 +811,7 @@ fn value_errors() {
     );
     err1(
         &base("requires amount > 0", "requires amount.x > 0"),
-        "a Int has no fields",
+        "an Int has no fields",
         "read fields only from records",
     );
     let lookup = base(
@@ -822,15 +822,32 @@ fn value_errors() {
     err1(
         &lookup,
         "this value may be none, so `.balance` can't be read",
-        "compare it with `none` first",
+        "then read it inside `when name != none`",
     );
+    // Inside `when found != none`, and after `when found == none`, the value is known.
+    for body in [
+        "    let found = Ledger.find account.id\n    when found != none\n      found.balance\n    otherwise\n      0\n",
+        "    let found = Ledger.find account.id\n    when found == none\n      0\n    otherwise\n      found.balance\n",
+        "    let found = Ledger.find account.id\n    when found != none and found.balance > 0\n      found.balance\n    otherwise\n      0\n",
+    ] {
+        let ok = base("    account.balance\n", body).replace("  returns Int\n", "  returns Int\n  reads Ledger\n");
+        let d = run(&[("account.x", &ok)]);
+        assert!(d.is_empty(), "{}", d.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n"));
+    }
+    // `or` proves nothing, so the value is still maybe none.
+    let or = base(
+        "    account.balance\n",
+        "    let found = Ledger.find account.id\n    when found != none or account.balance > 0\n      found.balance\n    otherwise\n      0\n",
+    )
+    .replace("  returns Int\n", "  returns Int\n  reads Ledger\n");
+    err1(&or, "this value may be none, so `.balance` can't be read", "when name != none");
 }
 
 #[test]
 fn list_errors() {
     err1(
         &base("requires amount > 0", "requires count of amount > 0"),
-        "`count of` needs a list, this is a Int",
+        "`count of` needs a list, this is an Int",
         "count a list field",
     );
     let listy = base(
@@ -844,7 +861,7 @@ fn list_errors() {
     );
     err1(
         &base("requires amount > 0", "requires every x in amount has true"),
-        "this needs a list, but it is a Int",
+        "this needs a list, but it is an Int",
         "iterate over a list field",
     );
     err1(
@@ -858,22 +875,22 @@ fn list_errors() {
 fn operator_errors() {
     err1(
         &base("requires amount > 0", "requires amount == \"x\""),
-        "can't compare a Int with a Text",
+        "can't compare an Int with a Text",
         "compare values of the same type",
     );
     err1(
         &base("requires amount > 0", "requires account.id > \"a\""),
-        "`>` orders numbers or times, not a Id and a Text",
+        "`>` orders numbers or times, not an Id and a Text",
         "use `==` or `!=`",
     );
     err1(
         &base("requires amount > 0", "requires amount + account.id > 0"),
-        "`+` works on numbers, this is a Id",
+        "`+` works on numbers, this is an Id",
         "use Int",
     );
     err1(
         &base("requires amount > 0", "requires not amount"),
-        "this is a Int, but a condition must be true or false",
+        "this is an Int, but a condition must be true or false",
         "compare it",
     );
 }
@@ -888,7 +905,7 @@ fn record_errors() {
     };
     err1(
         &build("id: \"a\", balance: 1"),
-        "building a Account needs every field; missing: status",
+        "building an Account needs every field; missing: status",
         "add `status: value`",
     );
     err1(
@@ -903,8 +920,8 @@ fn record_errors() {
     );
     err1(
         &build("id: \"a\", balance: \"x\", status: open"),
-        "field `balance` is a Int, not a Text",
-        "give it a Int",
+        "field `balance` is an Int, not a Text",
+        "give it an Int",
     );
     err1(
         &base(
@@ -921,15 +938,15 @@ fn record_errors() {
     );
     err1(
         &base("with balance: account.balance + amount", "with balance: \"x\""),
-        "field `balance` is a Int, not a Text",
-        "give it a Int",
+        "field `balance` is an Int, not a Text",
+        "give it an Int",
     );
     err1(
         &base(
             "Ledger.save account with balance: account.balance + amount",
             "Ledger.save amount with balance: 1",
         ),
-        "`with` copies a record, this is a Int",
+        "`with` copies a record, this is an Int",
         "use `with` on a record value",
     );
     err(
@@ -966,8 +983,8 @@ fn call_errors() {
     );
     err1(
         &base("requires amount > 0", "requires balance_of amount > 0"),
-        "`account` is a Account, this is a Int",
-        "pass a Account",
+        "`account` is an Account, this is an Int",
+        "pass an Account",
     );
     err1(
         &base("requires amount > 0", "requires Vault.peek amount > 0"),
@@ -1074,7 +1091,7 @@ fn body_errors() {
     err1(
         &base("    account.balance\n", "    account.status\n"),
         "this query returns Int, but its body ends in a open | frozen",
-        "end the body with a Int",
+        "end the body with an Int",
     );
     err1(
         &base(
@@ -1149,8 +1166,8 @@ fn example_errors() {
     );
     err1(
         &base("    deposit 50, to: account\n", "    deposit \"x\", to: account\n"),
-        "this should be a Int, not a Text",
-        "give a Int",
+        "this should be an Int, not a Text",
+        "give an Int",
     );
     err1(
         &base("    given account.balance == 100", "    given account.balance > 100"),

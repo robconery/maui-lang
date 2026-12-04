@@ -147,6 +147,11 @@ fn op_key(p: &Program, op: OpId) -> u64 {
     // An operation's results depend on its own text, its module headers and everything it calls.
     let mut h = std::collections::hash_map::DefaultHasher::new();
     VERSION.hash(&mut h);
+    // A rebuilt compiler may check differently, so its build counts too.
+    if let Some(m) = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()) {
+        m.len().hash(&mut h);
+        m.modified().ok().hash(&mut h);
+    }
     let mut seen = Vec::new();
     let mut stack = vec![op];
     while let Some(o) = stack.pop() {
@@ -299,10 +304,15 @@ fn cmd_check(path: &str) -> Result<bool, String> {
         .map(|d| d.file.as_str())
         .collect();
     let width = p.mods.iter().map(|m| m.name.len()).max().unwrap_or(0).max(20) + 4;
+    let failed: Vec<bool> = p.mods.iter().map(|m| bad_files.contains(&m.src.path.as_str())).collect();
     for (mi, m) in p.mods.iter().enumerate() {
-        let failed = bad_files.contains(&m.src.path.as_str());
-        let mark = if failed { "✗ failed" } else { "✓ checked" };
-        println!("{:width$}{mark}", m.name);
+        // A module that uses a failed one can't be called checked.
+        let blocked = m.uses.iter().find(|u| failed[**u]).map(|u| p.mods[*u].name.as_str());
+        match (failed[mi], blocked) {
+            (true, _) => println!("{:width$}✗ failed", m.name),
+            (false, Some(u)) => println!("{:width$}✗ uses {u}, which failed", m.name),
+            (false, None) => println!("{:width$}✓ checked", m.name),
+        }
         if let Some(b) = &run.budget {
             let ops: Vec<&budget::OpBudget> = b.ops.iter().filter(|o| p.ops[o.op].module == mi).collect();
             let ow = ops.iter().map(|o| p.ops[o.op].name.len()).max().unwrap_or(0) + 2;
@@ -320,7 +330,7 @@ fn cmd_check(path: &str) -> Result<bool, String> {
     // Parse failures leave modules out of the program; name their files.
     for s in &project.sources {
         if !p.mods.iter().any(|m| m.src.path == s.path) {
-            println!("{:width$}✗ did not parse", s.path);
+            println!("{} ✗ did not parse", s.path);
         }
     }
     println!();

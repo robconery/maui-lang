@@ -106,6 +106,39 @@ pub fn io(p: &Program, op: OpId) -> Io {
     total.add(stmts_io(p, &info.body))
 }
 
+/// The record parameters a request loads from storage by key before the call, so contracts check
+/// stored values and not what the client sent: (parameter, the storage `find` that loads it).
+/// A parameter whose row isn't stored yet keeps the value the client sent.
+pub fn loaders(p: &Program, op: OpId) -> Vec<(usize, PortOpId)> {
+    let info = &p.ops[op];
+    info.params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, prm)| {
+            let Ty::Record(rid) = prm.ty else { return None };
+            // The module that owns the type stores it.
+            let owner = p.mods.iter().position(|m| m.owned == Some(rid))?;
+            let pid = p.port_ops.iter().position(|po| {
+                po.module == owner
+                    && po.port_kind == PortKind::Storage
+                    && po.kind == OpKind::Query
+                    && matches!(po.key_field, Some((r, _)) if r == rid)
+                    && matches!(&po.returns, Some(Ty::Opt(t)) if **t == Ty::Record(rid))
+            })?;
+            Some((i, pid))
+        })
+        .collect()
+}
+
+/// Worst-case storage calls of one request: the call itself, plus loading its record parameters.
+pub fn request_io(p: &Program, op: OpId) -> Io {
+    let load = Io {
+        reads: loaders(p, op).len() as u64,
+        writes: 0,
+    };
+    io(p, op).add(load)
+}
+
 fn stmts_io(p: &Program, stmts: &[TStmt]) -> Io {
     let mut total = Io::default();
     for s in stmts {
@@ -228,7 +261,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     let per_ms = limits.get("wasm_instructions_per_ms").max(1);
     let ops: Vec<OpBudget> = (0..p.ops.len())
         .map(|op| {
-            let io = io(p, op);
+            let io = request_io(p, op);
             let fuel = m.fuel.get(&op).copied();
             // The Worker re-runs a call once per storage read it has to fetch, so CPU scales with reads.
             let cpu_us = fuel.map(|f| (f * (io.reads + 1) * 1000).div_ceil(per_ms));
@@ -287,14 +320,30 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     if worst_q <= qlimit {
         lines.push(line(Mark::Pass, "Queries", format!("{worst_q} of {qlimit} per request"), None));
     }
-    // Memory per request.
+    // Memory per request: what the runs measured, or the biggest input the types allow, if larger.
     let mem_limit = limits.get("memory_mb") * 1024 * 1024;
+    let worst_input = (0..p.ops.len())
+        .map(|op| {
+            p.ops[op]
+                .params
+                .iter()
+                .map(|prm| input_bytes(p, &prm.ty))
+                .fold(0, u64::saturating_add)
+        })
+        .max()
+        .unwrap_or(0);
+    let how = if worst_input > m.memory_bytes { "worst case" } else { "measured" };
+    let m = &Measured {
+        fuel: HashMap::new(),
+        memory_bytes: m.memory_bytes.max(worst_input),
+        worker_bytes: m.worker_bytes,
+    };
     if m.memory_bytes > mem_limit {
         lines.push(line(
             Mark::Fail,
             "Memory",
             format!(
-                "{} KiB, limit is {} MB per request (measured)",
+                "{} KiB, limit is {} MB per request ({how})",
                 m.memory_bytes / 1024,
                 limits.get("memory_mb")
             ),
@@ -305,7 +354,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
             Mark::Pass,
             "Memory",
             format!(
-                "{} KiB of {} MB per request (measured)",
+                "{} KiB of {} MB per request ({how})",
                 m.memory_bytes / 1024,
                 limits.get("memory_mb")
             ),
@@ -376,6 +425,46 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
             )),
         }
     }
+    // Daily totals: operations that declare `expects` share the same daily limits.
+    let declared: Vec<&OpBudget> = ops.iter().filter(|o| p.ops[o.op].expects.is_some()).collect();
+    if declared.len() > 1 {
+        let sum = |f: &dyn Fn(&OpBudget) -> u64| -> u64 {
+            declared
+                .iter()
+                .map(|o| p.ops[o.op].expects.unwrap_or(0).saturating_mul(f(o)))
+                .fold(0, u64::saturating_add)
+        };
+        for (label, total, limit, unit) in [
+            ("Requests", sum(&|_| 1), req_day, "requests"),
+            ("Writes", sum(&|o| o.io.writes), w_day, "rows written"),
+            ("Reads", sum(&|o| o.io.reads), r_day, "rows read"),
+        ] {
+            if total == 0 {
+                continue;
+            }
+            let names: Vec<String> = declared.iter().map(|o| p.ops[o.op].name.clone()).collect();
+            if total > limit {
+                lines.push(line(
+                    Mark::Fail,
+                    label,
+                    format!(
+                        "together {} expect {} {unit} a day, the free plan allows {}",
+                        names.join(", "),
+                        commas(total),
+                        commas(limit)
+                    ),
+                    Some("lower the `expects` lines, or move to the Workers paid plan"),
+                ));
+            } else {
+                lines.push(line(
+                    Mark::Pass,
+                    label,
+                    format!("together {} of {} {unit} a day", commas(total), commas(limit)),
+                    None,
+                ));
+            }
+        }
+    }
     Report { ops, lines }
 }
 
@@ -392,6 +481,21 @@ pub fn render(p: &Program, r: &Report) -> String {
     }
     let _ = p;
     out
+}
+
+/// The most bytes a value of this type can take in WebAssembly memory. Text counts as 64 bytes.
+pub fn input_bytes(p: &Program, t: &Ty) -> u64 {
+    match t {
+        Ty::Text | Ty::Id => 72,
+        Ty::List(inner, max) => 8u64.saturating_add((*max as u64).saturating_mul(8u64.saturating_add(input_bytes(p, inner)))),
+        Ty::Opt(inner) => input_bytes(p, inner),
+        Ty::Record(id) => p
+            .fields(*id)
+            .iter()
+            .map(|(_, ft)| 8u64.saturating_add(input_bytes(p, ft)))
+            .fold(0, u64::saturating_add),
+        _ => 0,
+    }
 }
 
 pub fn io_text(io: Io) -> String {

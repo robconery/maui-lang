@@ -127,7 +127,7 @@ fn queries_over_the_per_request_limit_fail() {
 #[test]
 fn cpu_comes_from_measured_instructions_and_the_limits_file() {
     let p = program(None);
-    // 100,000 instructions per ms in the limits file; lookup reads once, so it runs twice.
+    // 100,000 instructions per ms in the limits file. add loads its counter first (one read), so it runs twice.
     let r = budget::report(&p, &limits(&[]), &measured(100_000, p.ops.len()));
     let c = line(&r, "CPU");
     assert_eq!(c.mark, Mark::Pass);
@@ -136,7 +136,7 @@ fn cpu_comes_from_measured_instructions_and_the_limits_file() {
     let r = budget::report(&p, &limits(&[("cpu_ms_per_request", "1")]), &measured(100_000, p.ops.len()));
     let c = line(&r, "CPU");
     assert_eq!(c.mark, Mark::Fail);
-    assert_eq!(c.text, "Counter.lookup can use 2.000 ms, limit is 1 ms per call (measured)");
+    assert_eq!(c.text, "Counter.add can use 2.000 ms, limit is 1 ms per call (measured)");
     assert_eq!(
         c.fix.as_deref(),
         Some("do less per call: split the operation, or shorten its lists")
@@ -187,4 +187,41 @@ fn the_shipped_limits_file_parses() {
     let l = Limits::parse("cloudflare-free.limits", LIMITS).unwrap();
     assert_eq!(l.get("cpu_ms_per_request"), 10);
     assert_eq!(l.get("d1_queries_per_request"), 50);
+}
+
+#[test]
+fn declared_loads_add_up_across_operations() {
+    let text = COUNTER.replace("EXPECTS", "70000").replace(
+        "  does\n    Counters.save counter with count: counter.count + amount\n",
+        "  does\n    Counters.save counter with count: counter.count + amount\n\ncommand reset counter\n  writes Counters\n  expects 70000 a day\n  does\n    Counters.save counter with count: 0\n",
+    );
+    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    assert!(!c.has_errors(), "{:?}", c.diags.iter().map(|d| d.to_string()).collect::<Vec<_>>());
+    let p = c.program;
+    let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
+    let together: Vec<&budget::Line> = r.lines.iter().filter(|l| l.text.starts_with("together")).collect();
+    let w = together.iter().find(|l| l.label == "Writes").expect("a Writes total");
+    assert_eq!(w.mark, Mark::Fail);
+    assert_eq!(
+        w.text,
+        "together add, reset expect 140,000 rows written a day, the free plan allows 100,000"
+    );
+    assert_eq!(
+        w.fix.as_deref(),
+        Some("lower the `expects` lines, or move to the Workers paid plan")
+    );
+}
+
+#[test]
+fn a_list_up_to_its_maximum_counts_toward_memory() {
+    let text = COUNTER
+        .replace("    count  Int\n", "    count  Int\n    marks  List of Int up to 10000000\n")
+        .replace("  expects EXPECTS a day\n", "");
+    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    assert!(!c.has_errors(), "{:?}", c.diags.iter().map(|d| d.to_string()).collect::<Vec<_>>());
+    let p = c.program;
+    let r = budget::report(&p, &limits(&[("memory_mb", "64")]), &measured(1000, p.ops.len()));
+    let m = line(&r, "Memory");
+    assert_eq!(m.mark, Mark::Fail, "{}", m.text);
+    assert!(m.text.ends_with("limit is 64 MB per request (worst case)"), "{}", m.text);
 }

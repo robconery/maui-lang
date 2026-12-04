@@ -158,8 +158,24 @@ const REASONS = { 1: "a requires line did not hold", 2: "division by zero", 3: "
 
 async function run(op, input, env) {
   const fetched = new Map();
+  // Load record arguments from storage by key, so contracts check stored values, not the client's copy.
+  // A row that isn't stored yet keeps the value the client sent.
+  if (env.DB) {
+    for (const load of op.load) {
+      const prm = op.params[load.param];
+      const slot = prm.name in input ? prm.name : prm.label;
+      const sent = input[slot];
+      if (!sent || typeof sent !== "object" || sent[load.key] === undefined) continue;
+      const key = sent[load.key];
+      const row = await env.DB.prepare(`SELECT value FROM "${load.table}" WHERE key = ?`).bind(String(key)).first();
+      const stored = row ? JSON.parse(row.value) : null;
+      fetched.set(`${load.table}\u0000${JSON.stringify(key)}`, stored);
+      if (stored) input = { ...input, [slot]: stored };
+    }
+  }
   const now = Date.now();
-  const maxAttempts = schema.ports.length + 51;
+  // One run, plus one more for each storage read the compiler counted.
+  const maxAttempts = op.reads + 1;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const writes = [];
     let inst;

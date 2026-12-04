@@ -100,10 +100,29 @@ impl Source {
     }
 
     pub fn error(&self, span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
-        self.diag(Level::Error, span, msg, fix)
+        self.diag(Level::Error, span, articles(&msg.into()), articles(&fix.into()))
     }
 
     pub fn warning(&self, span: Span, msg: impl Into<String>, fix: impl Into<String>) -> Diag {
-        self.diag(Level::Warning, span, msg, fix)
+        self.diag(Level::Warning, span, articles(&msg.into()), articles(&fix.into()))
     }
+}
+
+/// "a Int" reads wrong: type names are filled into messages, so fix the article afterwards.
+fn articles(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("a ") {
+        let starts_word = i == 0 || !rest.as_bytes()[i - 1].is_ascii_alphanumeric();
+        let next = rest[i + 2..].chars().next();
+        out.push_str(&rest[..i]);
+        if starts_word && matches!(next, Some('A' | 'E' | 'I' | 'O')) {
+            out.push_str("an ");
+        } else {
+            out.push_str("a ");
+        }
+        rest = &rest[i + 2..];
+    }
+    out.push_str(rest);
+    out
 }
