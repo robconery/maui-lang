@@ -53,19 +53,22 @@ command add line
     Lines.save line
 
 command got line
-  reads Session
+  reads Session, Lines
   writes Lines
   expects 1000 a day
+  requires Lines.find line.id != none because "that line isn't on the list"
   requires Session.email != "" because "sign in first"
   requires line.state == open because "someone already shopped that line"
   ensures  line.state == got
   ensures  line.shopper == Session.email
   example
+    given Lines.find line.id == line
     given Session.email == "rob@example.com"
     given line.state == open
     got line
     then line.state == got and line.shopper == "rob@example.com"
   example already done
+    given Lines.find line.id == line
     given Session.email == "kim@example.com"
     given line.state == got
     got line
@@ -75,13 +78,16 @@ command got line
     Lines.save line with state: got, shopper: me
 
 command missing line
-  reads Session
+  reads Session, Lines
   writes Lines
   expects 200 a day
+  requires Lines.find line.id != none because "that line isn't on the list"
   requires Session.email != "" because "sign in first"
   requires line.state == open because "someone already shopped that line"
   ensures  line.state == missing
+  ensures  line.shopper == Session.email
   example
+    given Lines.find line.id == line
     given Session.email == "rob@example.com"
     given line.state == open
     missing line
@@ -91,19 +97,23 @@ command missing line
     Lines.save line with state: missing, shopper: me
 
 command undo line
-  reads Session
+  reads Session, Lines
   writes Lines
   expects 200 a day
+  requires Lines.find line.id != none because "that line isn't on the list"
   requires line.state != open because "that line is still open"
   requires line.shopper == Session.email because "only the shopper who marked it can undo it"
   ensures  line.state == open
+  ensures  line.shopper == ""
   example
+    given Lines.find line.id == line
     given Session.email == "rob@example.com"
     given line.state == got
     given line.shopper == "rob@example.com"
     undo line
     then line.state == open and line.shopper == ""
   example someone else
+    given Lines.find line.id == line
     given Session.email == "kim@example.com"
     given line.state == got
     given line.shopper == "rob@example.com"
@@ -113,10 +123,13 @@ command undo line
     Lines.save line with state: open, shopper: ""
 
 command remove line
+  reads Lines
   writes Lines
   expects 200 a day
+  requires Lines.find line.id != none because "that line isn't on the list"
   requires line.state == open because "a shopped line stays on the list"
   example
+    given Lines.find line.id == line
     given line.state == got
     remove line
     then rejected because "a shopped line stays on the list"

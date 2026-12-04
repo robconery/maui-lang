@@ -1475,3 +1475,56 @@ command deposit amount is Int, to: account",
         "call it as `deposit amount, to: account`",
     );
 }
+
+#[test]
+fn fixes_from_the_runs_review() {
+    // The built-in ports, named at the `reads` line rather than in a body.
+    err1(
+        &base("  returns Int\n", "  returns Int\n  reads Clock\n"),
+        "Clock is not a declared port",
+        "declare it in the module header: `port Clock`, then `query now` and `returns Time` beneath",
+    );
+    err1(
+        &base("  returns Int\n", "  returns Int\n  reads Session\n"),
+        "Session is not a declared port",
+        "declare it in the module header: `port Session`, then `query email` and `returns Text` beneath",
+    );
+    // A body of only comments is no body.
+    err1(
+        &base("    account.balance\n", "    note nothing yet\n"),
+        "`does` has no body",
+        "indent the body beneath `does`",
+    );
+    // A mistyped label after a `with` isn't folded into it, so the label error shows.
+    err1(
+        &base(
+            "    Ledger.save account with balance: account.balance + amount\n",
+            "    Ledger.save account with balance: account.balance + amount\n\nquery shift account, by: amount is Int\n  returns Int\n  does\n    amount\n\nquery nudge account\n  returns Int\n  does\n    shift account with status: frozen, bye: 5\n",
+        ),
+        "this argument needs the label `by:`",
+        "call it as `shift account, by: amount`",
+    );
+}
+
+#[test]
+fn note_alone_names_a_value_and_note_or_stays_a_comment() {
+    let src = "module Note
+  owns Note
+    id    Id
+    text  Text
+  note or use the other module first
+
+query same note
+  returns Note
+  ensures result == note
+  example
+    given note.text == \"a\"
+    same note
+    then result == note
+  does
+    note
+";
+    let diags = run(&[("note.mz", src)]);
+    let shown: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+    assert!(diags.is_empty(), "{}", shown.join("\n\n"));
+}

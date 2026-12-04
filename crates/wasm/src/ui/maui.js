@@ -280,13 +280,17 @@ async function submit(form, event) {
   form.dataset.mauiState = "sending";
   // An input marked data-maui-new gets a fresh id each time its form is sent.
   for (const el of form.querySelectorAll("[data-maui-new]")) el.value = crypto.randomUUID();
-  form.dataset.mauiSent = JSON.stringify(collect(form));
+  const sent = JSON.stringify(collect(form));
+  form.dataset.mauiSent = sent;
   let answer;
   try {
     answer = await call(op, collect(form));
   } catch (e) {
     answer = { state: "error", status: 0, body: { error: String(e.message || e) } };
   }
+  // An automatic form sent again before this answer came back drops this one, so a late
+  // answer for the run picked before can't show under the run picked now.
+  if ("mauiAuto" in form.dataset && form.dataset.mauiSent !== sent) return;
   const { state, body } = answer;
   form.dataset.mauiState = state;
   if (state === "ok") {

@@ -7,7 +7,7 @@ Everything in the language is on this page. Source files end in `.mz`. One modul
 - A line is a keyword followed by an expression. The one exception is a field line inside a type: `name Type`.
 - Indent two spaces to nest. There are no tabs, braces, parentheses, semicolons or annotations.
 - Module and type names are capitalised. Operations, fields and parameters use `snake_case`.
-- `note` starts a comment line, unless `with` or an operator follows it: then it names a value, as a parameter `note` of a type Note. Text goes in double quotes. Numbers have no separators: `2000`.
+- `note` starts a comment line, unless it stands alone or `with`, `==`, `!=`, `<=`, `>=`, `+`, `*` or `/` follows it: then it names a value, as a parameter `note` of a type Note. Text goes in double quotes. Numbers have no separators: `2000`.
 
 ## Module header
 

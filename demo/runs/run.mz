@@ -40,15 +40,19 @@ command begin run
     Runs.save run
 
 command finish run
+  reads Runs
   writes Runs
   expects 20 a day
+  requires Runs.find run.id != none because "there is no such run"
   requires run.status == open because "that run is already finished"
   ensures  run.status == done
   example
+    given Runs.find run.id == run
     given run.status == open
     finish run
     then run.status == done
   example twice
+    given Runs.find run.id == run
     given run.status == done
     finish run
     then rejected because "that run is already finished"

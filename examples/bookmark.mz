@@ -48,11 +48,13 @@ command add bookmark
     Bookmarks.save bookmark
 
 command finish bookmark
-  reads Session
+  reads Session, Bookmarks
   writes Bookmarks
+  requires Bookmarks.find bookmark.id != none because "there is no such bookmark"
   requires bookmark.owner == Session.email because "that bookmark isn't yours"
   ensures  bookmark.state == read
   example
+    given Bookmarks.find bookmark.id == bookmark
     given Session.email == "rob@example.com"
     given bookmark.owner == "rob@example.com"
     finish bookmark
@@ -61,10 +63,12 @@ command finish bookmark
     Bookmarks.save bookmark with state: read
 
 command remove bookmark
-  reads Session
+  reads Session, Bookmarks
   writes Bookmarks
+  requires Bookmarks.find bookmark.id != none because "there is no such bookmark"
   requires bookmark.owner == Session.email because "that bookmark isn't yours"
   example
+    given Bookmarks.find bookmark.id == bookmark
     given Session.email == "kim@example.com"
     given bookmark.owner == "rob@example.com"
     remove bookmark

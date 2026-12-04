@@ -478,7 +478,7 @@ fn parse_op_line(src: &Source, node: &Node) -> Result<OpLine, Vec<Diag>> {
         }
         "does" => {
             p.end().map_err(one)?;
-            if node.children.is_empty() {
+            if node.children.iter().all(|c| c.line.note.is_some()) {
                 return Err(one(src.error(span, "`does` has no body", "indent the body beneath `does`")));
             }
             OpLine::Does(parse_stmts(src, &node.children)?, span)
@@ -601,7 +601,7 @@ fn parse_stmt(src: &Source, n: &Node, out: &mut Vec<Stmt>) -> Result<(), Vec<Dia
     let line = &n.line;
     let mut p = P::new(src, line);
     match line.first_word() {
-        Some("note") => out.push(Stmt::Note(line.note.clone().unwrap_or_default())),
+        Some("note") if line.note.is_some() => out.push(Stmt::Note(line.note.clone().unwrap_or_default())),
         Some("let") => {
             p.next();
             let name = match p.next_tok() {

@@ -1801,7 +1801,8 @@ impl<'a> Typer<'a> {
 
     fn match_args(&mut self, params: &[Param], args: &[ast::Arg], shown: &str, span: Span) -> R<Vec<TExpr>> {
         let folded = fold_with(params, args);
-        let args = &folded[..];
+        // Folding is kept only when it makes the call fit, so a mistyped label still says so.
+        let args = if folded.len() == params.len() { &folded[..] } else { args };
         let sig = self.signature(params, shown);
         if args.len() != params.len() {
             return self.err(

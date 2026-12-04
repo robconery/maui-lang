@@ -92,15 +92,15 @@ pub fn lex_line(src: &Source, no: usize, raw: &str) -> Result<Option<Line>, Diag
     }
     let rest: String = chars[indent..].iter().collect();
     // A line that starts with `note` is a comment, unless `note` names a value there, as in
-    // `note with state: archived` or `note == other` for a parameter named after a Note type.
-    let names_value = rest.strip_prefix("note ").is_some_and(|after| {
-        let after = after.trim_start();
-        [
-            "with ", "== ", "!= ", "< ", "> ", "<= ", ">= ", "+ ", "- ", "* ", "/ ", "and ", "or ", "plus ",
-        ]
-        .iter()
-        .any(|w| after.starts_with(w))
-    });
+    // `note with state: archived`, `note == other`, or `note` alone, for a parameter named
+    // after a Note type. `and` and `or` stay comment words: `note or use the other port`.
+    let names_value = rest == "note"
+        || rest.strip_prefix("note ").is_some_and(|after| {
+            let after = after.trim_start();
+            ["with ", "== ", "!= ", "<= ", ">= ", "+ ", "* ", "/ "]
+                .iter()
+                .any(|w| after.starts_with(w))
+        });
     if !names_value && (rest == "note" || rest.starts_with("note ")) {
         let text = rest.strip_prefix("note").unwrap().trim().to_string();
         return Ok(Some(Line {
