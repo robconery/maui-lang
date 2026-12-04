@@ -173,6 +173,30 @@ fn file_shape_errors() {
 }
 
 #[test]
+fn errors_found_by_the_agent_test() {
+    err1(
+        &base("    command save account\n", "    command save when\n"),
+        "`when` is a keyword, so it can't name a parameter",
+        "give the parameter another name and its type, as in `item is When`",
+    );
+    err1(
+        &base("  example\n", "  example someone else's\n"),
+        "an apostrophe can only appear inside double-quoted text",
+        "leave it out of names",
+    );
+    err1(
+        &base("    given account.balance == 100\n", "    given balance_of account == 100\n"),
+        "a `given` can't fix what query balance_of returns",
+        "fix the values balance_of reads instead",
+    );
+    err1(
+        &base("    account.balance\n", "    let me = Session.email\n    account.balance\n"),
+        "Session is not a declared port",
+        "declare it in the module header: `port Session`, then `query email` and `returns Text` beneath",
+    );
+}
+
+#[test]
 fn header_errors() {
     err1(
         &base("  owns Account\n", "  owns Account as Int\n"),

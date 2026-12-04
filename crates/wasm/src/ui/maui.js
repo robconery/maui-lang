@@ -261,6 +261,12 @@ function show() {
     }
   }
   document.dispatchEvent(new CustomEvent("maui:screen", { detail: screen }));
+  // An automatic form whose inputs show screen values is sent again when the screen changes
+  // them, as when a picked row's id fills it. Not while it is hidden.
+  for (const f of document.querySelectorAll("form[data-maui][data-maui-auto]")) {
+    if (f.closest("[hidden]") || !f.querySelector("[data-maui-value]")) continue;
+    if (f.dataset.mauiSent !== undefined && f.dataset.mauiSent !== JSON.stringify(collect(f))) f.requestSubmit();
+  }
 }
 
 async function submit(form, event) {
@@ -271,6 +277,7 @@ async function submit(form, event) {
   reason.hidden = true;
   result.hidden = true;
   form.dataset.mauiState = "sending";
+  form.dataset.mauiSent = JSON.stringify(collect(form));
   let answer;
   try {
     answer = await call(op, collect(form));

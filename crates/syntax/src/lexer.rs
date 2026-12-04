@@ -91,7 +91,17 @@ pub fn lex_line(src: &Source, no: usize, raw: &str) -> Result<Option<Line>, Diag
         ));
     }
     let rest: String = chars[indent..].iter().collect();
-    if rest == "note" || rest.starts_with("note ") {
+    // A line that starts with `note` is a comment, unless `note` names a value there, as in
+    // `note with state: archived` or `note == other` for a parameter named after a Note type.
+    let names_value = rest.strip_prefix("note ").is_some_and(|after| {
+        let after = after.trim_start();
+        [
+            "with ", "== ", "!= ", "< ", "> ", "<= ", ">= ", "+ ", "- ", "* ", "/ ", "and ", "or ", "plus ",
+        ]
+        .iter()
+        .any(|w| after.starts_with(w))
+    });
+    if !names_value && (rest == "note" || rest.starts_with("note ")) {
         let text = rest.strip_prefix("note").unwrap().trim().to_string();
         return Ok(Some(Line {
             no,
@@ -223,6 +233,13 @@ pub fn lex_line(src: &Source, no: usize, raw: &str) -> Result<Option<Line>, Diag
             toks.push(Tok { t: T::Sym(s), col });
             i += 1;
             continue;
+        }
+        if c == '\'' || c == '\u{2019}' {
+            return Err(src.error(
+                at,
+                "an apostrophe can only appear inside double-quoted text",
+                "leave it out of names, as in `example someone elses note`",
+            ));
         }
         return Err(src.error(
             at,

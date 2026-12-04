@@ -904,7 +904,8 @@ impl Ck {
                                         m,
                                         n.span,
                                         format!("{} is not a declared port", n.text),
-                                        format!("declare `port {}` in the module header", n.text),
+                                        builtin_port_fix(&n.text)
+                                            .unwrap_or_else(|| format!("declare `port {}` in the module header", n.text)),
                                     );
                                     ok = false;
                                 } else if is_write {
@@ -1848,12 +1849,15 @@ impl<'a> Typer<'a> {
                         .chain(self.p.mods[me].uses.iter().map(|u| self.p.mods[*u].name.as_str()))
                         .chain(std::iter::once(self.p.mods[me].name.as_str()))
                         .collect();
-                    let fix = match closest(cap, known) {
-                        Some(k) => format!("change `{cap}` to `{k}`, or declare `port {cap}` in the module header"),
-                        None => format!(
-                            "declare `port {cap}` in the module header, or add {}.mz to the project",
-                            cap.to_lowercase()
-                        ),
+                    let fix = match builtin_port_fix(cap) {
+                        Some(f) => f,
+                        None => match closest(cap, known) {
+                            Some(k) => format!("change `{cap}` to `{k}`, or declare `port {cap}` in the module header"),
+                            None => format!(
+                                "declare `port {cap}` in the module header, or add {}.mz to the project",
+                                cap.to_lowercase()
+                            ),
+                        },
                     };
                     return self.err(span, format!("{cap} is not a declared port or a module"), fix);
                 }
@@ -2340,6 +2344,11 @@ impl<'a> Typer<'a> {
             return self.err(g.span, "a `given` fixes one value with `==`", fix);
         };
         match &l.kind {
+            ExprKind::Call(CallTarget::Local(name), _) => self.err(
+                l.span,
+                format!("a `given` can't fix what query {name} returns"),
+                format!("fix the values {name} reads instead: its parameters, or a port query it calls"),
+            ),
             ExprKind::Count(x) => {
                 let Some((p, t)) = self.path(x) else {
                     return self.err(
@@ -2421,5 +2430,14 @@ fn none_tests(c: &Expr, op: BinOp) -> Vec<String> {
             _ => vec![],
         },
         _ => vec![],
+    }
+}
+
+/// The header lines that declare a built-in port, for the fix when one is used undeclared.
+fn builtin_port_fix(name: &str) -> Option<String> {
+    match name {
+        "Session" => Some("declare it in the module header: `port Session`, then `query email` and `returns Text` beneath".into()),
+        "Clock" => Some("declare it in the module header: `port Clock`, then `query now` and `returns Time` beneath".into()),
+        _ => None,
     }
 }

@@ -26,7 +26,6 @@ pub const KEYWORDS: &[&str] = &[
     "let",
     "when",
     "otherwise",
-    "note",
     "with",
     "is",
     "as",
@@ -863,6 +862,14 @@ impl<'a> P<'a> {
                 Some(t @ Tok { t: T::Word(w), .. }) if !is_keyword(w) => {
                     self.i += 1;
                     name_of(t, self.line.no)
+                }
+                Some(Tok { t: T::Word(w), .. }) => {
+                    // A type named after a keyword, as Note, can't name its parameter the usual way.
+                    let ty: String = w.chars().take(1).flat_map(|c| c.to_uppercase()).chain(w.chars().skip(1)).collect();
+                    return Err(self.err(
+                        format!("`{w}` is a keyword, so it can't name a parameter"),
+                        format!("give the parameter another name and its type, as in `item is {ty}`"),
+                    ));
                 }
                 _ => {
                     return Err(self.err(

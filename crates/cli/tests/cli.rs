@@ -173,7 +173,7 @@ fn a_clean_check_ends_with_approval() {
     // The examples leave some operations without `expects`, so the dog has notes.
     assert!(
         out.trim_end()
-            .ends_with("0 warnings, 11 budget warnings. Maui is happy, with a few notes above."),
+            .ends_with("0 warnings, 15 budget warnings. Maui is happy, with a few notes above."),
         "{out}"
     );
     assert!(out.contains("no examples, 100 generated inputs"), "{out}");

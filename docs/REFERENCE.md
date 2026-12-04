@@ -7,7 +7,7 @@ Everything in the language is on this page. Source files end in `.mz`. One modul
 - A line is a keyword followed by an expression. The one exception is a field line inside a type: `name Type`.
 - Indent two spaces to nest. There are no tabs, braces, parentheses, semicolons or annotations.
 - Module and type names are capitalised. Operations, fields and parameters use `snake_case`.
-- `note` starts a comment line. Text goes in double quotes. Numbers have no separators: `2000`.
+- `note` starts a comment line, unless `with` or an operator follows it: then it names a value, as a parameter `note` of a type Note. Text goes in double quotes. Numbers have no separators: `2000`.
 
 ## Module header
 
@@ -27,7 +27,7 @@ module Account
 - `owns` names the one type the module is responsible for, with its fields beneath. `owns Money as Int` wraps a built-in type instead.
 - `uses` lists the modules this one may name or call. Anything else is a compile error.
 - `port` is an outside capability. It lists only the operations this module needs from it. Ports are the only way to do IO. A storage port keeps one type in a table, one column per field. Its queries, named freely, are lookups: one parameter named after a field returns the row with that value as `Type or none`, or the rows with it as `List of Type up to N`; with no parameter, `List of Type up to N` is the first N rows. A lookup parameter takes its field's type. `command save value` and `command delete value` write. Rows are keyed by the field `query find` looks up, else `id`; another `Type or none` lookup makes its field unique, and a save that repeats a value there is rejected.
-- Two ports are built in. `port Clock` with `query now` returning `Time` is the request time. `port Session` with `query email` returning `Text` is the email of the person signed in through Cloudflare Access, or `""` when the app has no sign-in: `requires Session.email == account.owner because "only the owner may withdraw"`. `maui dev` signs everyone in as `dev@localhost`.
+- Two ports are built in, and declared like any other port. `port Clock` with `query now` returning `Time` is the request time. `port Session` with `query email` returning `Text` is the email of the person signed in through Cloudflare Access, or `""` when the app has no sign-in: `requires Session.email == account.owner because "only the owner may withdraw"`. `maui dev` signs everyone in as `dev@localhost`.
 - Built-in types: `Int`, `Text`, `Bool` (`true`, `false`), `Time`, `Id`. `a | b` is a choice of named cases; the same cases in the same order are the same type. `T or none` may be missing, so compare it with `none` before use. `List of T up to N` is a list with a fixed maximum.
 - A field whose type is new is defined by the fields indented beneath it.
 
@@ -86,7 +86,7 @@ command withdraw amount is Money, from: account
 - Every app serves a generated page with a form for each operation. HTML, CSS and JavaScript files in `pages/` are served too; `pages/index.html` replaces the generated page, which moves to `/_maui/`.
 - **Model, view, presenter.** The presenter is a module whose owned type is the screen. `query start` returns the first screen; every other query takes the screen and at most one other value and returns the next screen. The view is HTML that only shows the screen and names events.
 - `<body data-maui-presenter="teller">` names the presenter. `<form data-maui="account/withdraw">` calls an operation; input names are parameter names, with dots for fields (`account.id`). `data-maui-then="teller/saved"` gets the answer and `data-maui-else="teller/refused"` gets the `because` reason as `Text`. `<button data-maui-event="teller/start">` runs a query on the screen alone.
-- `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item and `data-maui-event` hands the item to the query. `<form data-maui-auto>` is sent when the page opens and after every successful command.
+- `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item and `data-maui-event` hands the item to the query. `<form data-maui-auto>` is sent when the page opens, after every successful command, and when the screen changes a value its `data-maui-value` inputs show.
 - `data-maui-text="account.balance"` shows a screen field, `data-maui-value` fills an input, `data-maui-show="account"` shows while set (`tone:bad` matches a case, `!` turns it around), `data-maui-mark="tone"` sets `data-tone` for CSS.
 - `maui check` reads every page: a name it uses that doesn't exist is an error. It also opens `pages/index.html` in headless Chrome, if one is installed: a script error, a presenter that shows no screen or an automatic form with no answer is an error. `maui dev` previews the app in a browser.
 
