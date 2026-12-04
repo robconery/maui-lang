@@ -1,0 +1,59 @@
+{
+  "name": "maui",
+  "displayName": "Maui",
+  "description": "Syntax highlighting for Maui (.mz), a language for agents, read by people.",
+  "version": "0.1.0",
+  "publisher": "robconery",
+  "license": "MIT OR Apache-2.0",
+  "icon": "images/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robconery/maui-lang",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages", "Themes"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "maui",
+        "aliases": ["Maui", "maui"],
+        "extensions": [".mz"],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icon.png",
+          "dark": "./images/icon.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "maui",
+        "scopeName": "source.maui",
+        "path": "./syntaxes/maui.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "Maui Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/maui-dark.json"
+      },
+      {
+        "label": "Maui Light",
+        "uiTheme": "vs",
+        "path": "./themes/maui-light.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[maui]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false,
+        "editor.renderWhitespace": "boundary"
+      }
+    }
+  }
+}

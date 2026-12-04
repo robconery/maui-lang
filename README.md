@@ -161,6 +161,14 @@ Paste a token with Workers and D1 edit rights. Every query and command is expose
 
 There's no auth on those endpoints yet. Don't deploy anything you care about until that's designed.
 
+### Editor support
+
+`editors/vscode` is a VS Code extension with syntax highlighting for `.mz` files and two matching color themes, Maui Dark and Maui Light. To use it from a clone, link it into your extensions folder and reload VS Code:
+
+```bash
+ln -s "$PWD/editors/vscode" ~/.vscode/extensions/robconery.maui-0.1.0
+```
+
 ## How it works
 
 - The compiler is Rust, one Cargo workspace, one binary. It writes WebAssembly bytes directly, with no LLVM and no interpreter anywhere.

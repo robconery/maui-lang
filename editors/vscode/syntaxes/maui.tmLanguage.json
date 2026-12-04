@@ -1,0 +1,291 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Maui",
+  "scopeName": "source.maui",
+  "fileTypes": ["mz"],
+  "patterns": [
+    { "include": "#note" },
+    { "include": "#illegal" },
+    { "include": "#module" },
+    { "include": "#owns" },
+    { "include": "#uses" },
+    { "include": "#port" },
+    { "include": "#actor" },
+    { "include": "#operation" },
+    { "include": "#returns" },
+    { "include": "#reads-writes" },
+    { "include": "#expects" },
+    { "include": "#contract" },
+    { "include": "#example" },
+    { "include": "#test-line" },
+    { "include": "#does" },
+    { "include": "#let" },
+    { "include": "#when" },
+    { "include": "#otherwise" },
+    { "include": "#call-at-line-start" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "note": {
+      "match": "^\\s*(note)\\b(.*)$",
+      "name": "comment.line.note.maui",
+      "captures": {
+        "1": { "name": "punctuation.definition.comment.maui" }
+      }
+    },
+    "illegal": {
+      "patterns": [
+        { "match": "\\t", "name": "invalid.illegal.tab.maui" },
+        { "match": "[(){}\\[\\];]", "name": "invalid.illegal.character.maui" }
+      ]
+    },
+    "module": {
+      "match": "^\\s*(module)\\s+([A-Z][A-Za-z0-9]*)",
+      "captures": {
+        "1": { "name": "storage.type.module.maui" },
+        "2": { "name": "entity.name.type.module.maui" }
+      }
+    },
+    "owns": {
+      "comment": "The owned type and its fields. The block ends at the first non-blank line that is not indented deeper than `owns`.",
+      "begin": "^(\\s*)(owns)\\s+([A-Z][A-Za-z0-9]*)(?:\\s+(as)\\s+([A-Z][A-Za-z0-9]*))?",
+      "beginCaptures": {
+        "2": { "name": "storage.type.owns.maui" },
+        "3": { "name": "entity.name.type.maui" },
+        "4": { "name": "keyword.operator.word.maui" },
+        "5": { "patterns": [{ "include": "#type" }] }
+      },
+      "end": "^(?!\\1\\s)(?=\\s*\\S)",
+      "patterns": [
+        { "include": "#note" },
+        { "include": "#illegal" },
+        { "include": "#field" }
+      ]
+    },
+    "field": {
+      "begin": "^\\s+([a-z_][A-Za-z0-9_]*)(?=\\s+\\S)",
+      "beginCaptures": {
+        "1": { "name": "variable.other.property.field.maui" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#field-type" }
+      ]
+    },
+    "field-type": {
+      "patterns": [
+        { "include": "#illegal" },
+        { "match": "\\b(List)\\s+(of)\\b", "captures": {
+          "1": { "name": "support.type.builtin.maui" },
+          "2": { "name": "keyword.operator.word.maui" }
+        } },
+        { "match": "\\b(up)\\s+(to)\\b", "name": "keyword.operator.word.maui" },
+        { "match": "\\bor\\b", "name": "keyword.operator.word.maui" },
+        { "match": "\\bnone\\b", "name": "constant.language.none.maui" },
+        { "include": "#number" },
+        { "include": "#type" },
+        { "match": "\\|", "name": "keyword.operator.choice.maui" },
+        { "match": "\\b[a-z_][A-Za-z0-9_]*\\b", "name": "constant.other.case.maui" }
+      ]
+    },
+    "uses": {
+      "match": "^\\s*(uses)\\b(.*)$",
+      "captures": {
+        "1": { "name": "storage.type.uses.maui" },
+        "2": { "patterns": [{ "include": "#expression" }] }
+      }
+    },
+    "port": {
+      "match": "^\\s*(port)\\s+([A-Z][A-Za-z0-9]*)",
+      "captures": {
+        "1": { "name": "storage.type.port.maui" },
+        "2": { "name": "entity.name.type.port.maui" }
+      }
+    },
+    "actor": {
+      "match": "^\\s*(actor)\\s+([A-Z][A-Za-z0-9]*)",
+      "captures": {
+        "1": { "name": "storage.type.actor.maui" },
+        "2": { "name": "entity.name.type.actor.maui" }
+      }
+    },
+    "operation": {
+      "comment": "`query name params` or `command name params`, at the top level or inside a port.",
+      "begin": "^\\s*(query|command)\\s+([a-z_][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "1": { "name": "storage.type.function.$1.maui" },
+        "2": { "name": "entity.name.function.maui" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#illegal" },
+        { "include": "#label" },
+        { "match": "\\b(is)\\s+([A-Z][A-Za-z0-9]*)", "captures": {
+          "1": { "name": "keyword.operator.word.maui" },
+          "2": { "patterns": [{ "include": "#type" }] }
+        } },
+        { "match": ",", "name": "punctuation.separator.comma.maui" },
+        { "match": "\\b[a-z_][A-Za-z0-9_]*\\b", "name": "variable.parameter.maui" }
+      ]
+    },
+    "returns": {
+      "begin": "^\\s*(returns)\\b",
+      "beginCaptures": { "1": { "name": "keyword.other.returns.maui" } },
+      "end": "$",
+      "patterns": [{ "include": "#field-type" }]
+    },
+    "reads-writes": {
+      "match": "^\\s*(reads|writes)\\b(.*)$",
+      "captures": {
+        "1": { "name": "keyword.other.$1.maui" },
+        "2": { "patterns": [{ "include": "#expression" }] }
+      }
+    },
+    "expects": {
+      "match": "^\\s*(expects)\\b(?:\\s+(\\d+)\\s+(a)\\s+(day)\\b)?(.*)$",
+      "captures": {
+        "1": { "name": "keyword.other.expects.maui" },
+        "2": { "name": "constant.numeric.integer.maui" },
+        "3": { "name": "keyword.other.unit.maui" },
+        "4": { "name": "keyword.other.unit.maui" },
+        "5": { "patterns": [{ "include": "#expression" }] }
+      }
+    },
+    "contract": {
+      "begin": "^\\s*(requires|ensures)\\b",
+      "beginCaptures": { "1": { "name": "keyword.control.contract.$1.maui" } },
+      "end": "$",
+      "patterns": [
+        { "include": "#call-after-keyword" },
+        { "include": "#expression" }
+      ]
+    },
+    "example": {
+      "match": "^\\s*(example)\\b(?:\\s+(.*?))?\\s*$",
+      "captures": {
+        "1": { "name": "keyword.control.example.maui" },
+        "2": { "name": "entity.name.section.example.maui" }
+      }
+    },
+    "test-line": {
+      "begin": "^\\s*(given|then)\\b",
+      "beginCaptures": { "1": { "name": "keyword.control.test.$1.maui" } },
+      "end": "$",
+      "patterns": [
+        { "match": "\\G\\s+(rejected)\\b", "captures": {
+          "1": { "name": "keyword.control.rejected.maui" }
+        } },
+        { "include": "#call-after-keyword" },
+        { "include": "#expression" }
+      ]
+    },
+    "does": {
+      "match": "^\\s*(does)\\b",
+      "captures": { "1": { "name": "keyword.control.does.maui" } }
+    },
+    "let": {
+      "begin": "^\\s*(let)\\s+([a-z_][A-Za-z0-9_]*)\\s*(=)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.let.maui" },
+        "2": { "name": "variable.other.definition.maui" },
+        "3": { "name": "keyword.operator.assignment.maui" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#call-after-keyword" },
+        { "include": "#expression" }
+      ]
+    },
+    "when": {
+      "begin": "^\\s*(when)\\b",
+      "beginCaptures": { "1": { "name": "keyword.control.conditional.maui" } },
+      "end": "$",
+      "patterns": [
+        { "include": "#call-after-keyword" },
+        { "include": "#expression" }
+      ]
+    },
+    "otherwise": {
+      "match": "^\\s*(otherwise)\\b",
+      "captures": { "1": { "name": "keyword.control.conditional.maui" } }
+    },
+    "call-at-line-start": {
+      "comment": "A call is a lowercase word followed by an argument, not by an operator: `withdraw 30, from: account`.",
+      "match": "^\\s*(?!(?:count|sum)\\s+of\\b|(?:module|owns|uses|port|actor|query|command|returns|reads|writes|expects|requires|ensures|example|given|then|does|let|when|otherwise|note|every|not|true|false|none|before|result|rejected)\\b)([a-z_][A-Za-z0-9_]*)(?=\\s+(?![=!<>+\\-*/|]|(?:and|or|with|is|as|plus|has|in|for)\\b(?!:))\\S)",
+      "captures": { "1": { "name": "entity.name.function.call.maui" } }
+    },
+    "call-after-keyword": {
+      "match": "\\G\\s+(?!(?:count|sum)\\s+of\\b|(?:every|not|true|false|none|before|result|rejected)\\b)([a-z_][A-Za-z0-9_]*)(?=\\s+(?![=!<>+\\-*/|]|(?:and|or|with|is|as|plus|has|in|for)\\b(?!:))\\S)",
+      "captures": { "1": { "name": "entity.name.function.call.maui" } }
+    },
+    "expression": {
+      "patterns": [
+        { "include": "#illegal" },
+        { "include": "#string" },
+        { "include": "#number" },
+        { "include": "#label" },
+        { "include": "#qualified-call" },
+        { "include": "#property" },
+        { "match": "\\b(because)\\b", "name": "keyword.control.because.maui" },
+        { "match": "\\b(rejected)\\b", "name": "keyword.control.rejected.maui" },
+        { "match": "\\b(and|or|not)\\b", "name": "keyword.operator.logical.maui" },
+        { "match": "\\b(with|is|as|of|for|each|in|every|has|plus|up|to)\\b|\\b(count|sum)(?=\\s+of\\b)", "name": "keyword.operator.word.maui" },
+        { "match": "\\b(true|false)\\b", "name": "constant.language.boolean.maui" },
+        { "match": "\\bnone\\b", "name": "constant.language.none.maui" },
+        { "match": "\\b(before|result)\\b", "name": "variable.language.$1.maui" },
+        { "include": "#type" },
+        { "include": "#operator" },
+        { "match": ",", "name": "punctuation.separator.comma.maui" }
+      ]
+    },
+    "string": {
+      "patterns": [
+        { "match": "\"[^\"]*\"", "name": "string.quoted.double.maui" },
+        { "match": "\"[^\"]*$", "name": "invalid.illegal.unclosed-string.maui" }
+      ]
+    },
+    "number": {
+      "patterns": [
+        { "match": "\\b\\d+[,_]\\d[\\d,_]*\\b", "name": "invalid.illegal.number-separator.maui" },
+        { "match": "\\b\\d+\\b", "name": "constant.numeric.integer.maui" }
+      ]
+    },
+    "label": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)(:)",
+      "captures": {
+        "1": { "name": "entity.other.attribute-name.label.maui" },
+        "2": { "name": "punctuation.separator.label.maui" }
+      }
+    },
+    "qualified-call": {
+      "comment": "`Ledger.save` or `Account.withdraw`: a port or module, then an operation.",
+      "match": "\\b([A-Z][A-Za-z0-9]*)(\\.)([a-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "entity.name.namespace.maui" },
+        "2": { "name": "punctuation.accessor.maui" },
+        "3": { "name": "entity.name.function.call.maui" }
+      }
+    },
+    "property": {
+      "match": "(\\.)([a-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "punctuation.accessor.maui" },
+        "2": { "name": "variable.other.property.maui" }
+      }
+    },
+    "type": {
+      "patterns": [
+        { "match": "\\b(Int|Text|Bool|Time|Id|List)\\b", "name": "support.type.builtin.maui" },
+        { "match": "\\b[A-Z][A-Za-z0-9]*\\b", "name": "entity.name.type.maui" }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        { "match": "==|!=|<=|>=|<|>", "name": "keyword.operator.comparison.maui" },
+        { "match": "[+\\-*/]", "name": "keyword.operator.arithmetic.maui" },
+        { "match": "=", "name": "keyword.operator.assignment.maui" },
+        { "match": "\\|", "name": "keyword.operator.choice.maui" }
+      ]
+    }
+  }
+}
