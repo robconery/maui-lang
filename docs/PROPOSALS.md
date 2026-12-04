@@ -40,3 +40,13 @@ Built as a prototype at Rob's request; see docs/UI.md. Rob chose model view pres
 - **Serve pages from Workers Static Assets:** asset requests are free and don't count toward the 100,000 requests a day, so the budget report only has to count operation calls.
 - **A storage port query that lists rows,** `all` returning `List of T up to N`: without it no app can show a list of what it stores.
 - **Later, presenter keywords** so the presenter, not the HTML, chooses the operation a form calls. Presenter examples could then test the calls as well as the screen.
+
+## Data access (December 2026)
+
+Built for 1.0 at Rob's request. SPEC.md is unchanged until he approves these.
+
+- **Replace "storage ports by convention" with the lookup rule:** a storage query's shape says what it does (one field and `T or none`, one field and a list, or no field and a list), plus `command save` and `command delete`. Apps need lookups by fields other than the key.
+- **Add a check row:** "Generated SQL with anything but fixed text and bound values | Error | v0". Rob asked for a guarantee against SQL injection that the compiler checks.
+- **Add a check row:** "A deploy that changes the stored kind of a field | Error | v0". Rows already saved would stop reading.
+- **State the concurrency rule:** a command whose rows changed since it read them writes nothing and answers 409. The spec says writes are all-or-nothing but not what happens when two requests race.
+- **Name Postgres as a later storage target, through Hyperdrive,** so "Cloudflare only" still holds. Rob wants Postgres with relational and document storage for scaling.

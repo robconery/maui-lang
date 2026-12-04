@@ -196,9 +196,17 @@ fn schema(p: &Program) -> String {
                 PortKind::Clock => "clock",
                 PortKind::Storage => "storage",
             };
-            let key = po.key_field.map(|(rid, f)| q(&p.fields(rid)[f].0)).unwrap_or("null".into());
+            let field = po.key_field.map(|(rid, f)| q(&p.fields(rid)[f].0)).unwrap_or("null".into());
+            let store = match po.store {
+                Some(StoreOp::Find) => "\"find\"",
+                Some(StoreOp::Where) => "\"where\"",
+                Some(StoreOp::All) => "\"all\"",
+                Some(StoreOp::Save) => "\"save\"",
+                Some(StoreOp::Delete) => "\"delete\"",
+                None => "null",
+            };
             format!(
-                r#"{{"import":{},"table":{},"name":{},"kind":{},"op":{},"params":[{}],"returns":{},"key":{}}}"#,
+                r#"{{"import":{},"table":{},"name":{},"kind":{},"op":{},"params":[{}],"returns":{},"store":{store},"field":{field}}}"#,
                 q(&po.import_name(&p.mods)),
                 q(&po.port),
                 q(&po.name),
@@ -206,16 +214,63 @@ fn schema(p: &Program) -> String {
                 q(if po.kind == OpKind::Query { "query" } else { "command" }),
                 po.params.iter().map(|(_, t)| ty(p, t)).collect::<Vec<_>>().join(","),
                 po.returns.as_ref().map(|r| ty(p, r)).unwrap_or("null".into()),
-                key
             )
         })
         .collect();
     format!(
-        "{{\n\"records\":[{}],\n\"ops\":[\n{}\n],\n\"ports\":[\n{}\n]\n}}\n",
+        "{{\n\"records\":[{}],\n\"ops\":[\n{}\n],\n\"ports\":[\n{}\n],\n\"guard\":{},\n\"tables\":{{\n{}\n}}\n}}\n",
         records.join(","),
         ops.join(",\n"),
-        ports.join(",\n")
+        ports.join(",\n"),
+        q(check::sql::GUARD_TABLE),
+        tables(p).join(",\n")
     )
+}
+
+/// Each storage port's table: its columns and every statement the host may run on it.
+/// The host builds no SQL of its own; it only binds values to these.
+fn tables(p: &Program) -> Vec<String> {
+    let list = |v: &[String]| format!("[{}]", v.iter().map(|x| q(x)).collect::<Vec<_>>().join(","));
+    let by_col = |t: &check::sql::Table, v: &[String]| {
+        format!(
+            "{{{}}}",
+            t.columns
+                .iter()
+                .zip(v)
+                .map(|((c, _), s)| format!("{}:{}", q(c), q(s)))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    check::sql::tables(p)
+        .iter()
+        .map(|t| {
+            let s = check::sql::statements(t);
+            format!(
+                r#"{}:{{"record":{},"key":{},"columns":[{}],"unique":[{}],"sql":{{"create":{},"columns":{},"add":{},"indexes":{},"find":{},"filter":{},"all":{},"save":{},"delete":{},"guardVersion":{},"guardAbsent":{}}}}}"#,
+                q(&t.name),
+                t.row,
+                q(&t.columns[t.key].0),
+                t.columns
+                    .iter()
+                    .map(|(c, k)| format!("[{},{}]", q(c), q(k.word())))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                t.unique.iter().map(|&f| q(&t.columns[f].0)).collect::<Vec<_>>().join(","),
+                q(&s.create),
+                q(&s.columns),
+                by_col(t, &s.add_column),
+                list(&s.indexes),
+                by_col(t, &s.find),
+                by_col(t, &s.filter),
+                q(&s.all),
+                q(&s.save),
+                q(&s.delete),
+                q(&s.guard_version),
+                by_col(t, &s.guard_absent),
+            )
+        })
+        .collect()
 }
 
 fn base64(bytes: &[u8]) -> String {

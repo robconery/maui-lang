@@ -11,9 +11,21 @@ export function createHost(wasmModule, schema, assets = {}) {
   // fetched, and the call runs again from the start with a fresh memory. Writes are held
   // until the call finishes and then committed in one batch, so they all land or none do.
   class Missing {
-    constructor(port, key) {
+    constructor(port, value) {
       this.port = port;
-      this.key = key;
+      this.value = value;
+    }
+  }
+
+  // Another request changed a row this one read, between the read and the write.
+  class Conflict extends Error {}
+
+  // A save would give two rows the same value in a field a `find` looks up.
+  class Duplicate extends Error {
+    constructor(table, field) {
+      super(`${table}.${field}`);
+      this.table = table;
+      this.field = field;
     }
   }
 
@@ -148,10 +160,97 @@ export function createHost(wasmModule, schema, assets = {}) {
     return { encode, decode };
   }
 
-  async function ensureTables(env) {
-    const tables = [...new Set(schema.ports.filter((p) => p.kind === "storage").map((p) => p.table))];
-    if (tables.length === 0) return;
-    await env.DB.batch(tables.map((t) => env.DB.prepare(`CREATE TABLE IF NOT EXISTS "${t}" (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)));
+  // Rows and the values a table stores. The SQL itself comes from the compiler, in
+  // schema.tables: this file only binds values to those statements, never builds one.
+  function zero(t) {
+    switch (t.kind) {
+      case "int":
+      case "time":
+        return 0;
+      case "bool":
+        return false;
+      case "text":
+        return "";
+      case "choice":
+        return t.cases[0];
+      case "list":
+        return [];
+      case "opt":
+        return null;
+      case "record":
+        return Object.fromEntries(schema.records[t.id].fields.map(([n, ft]) => [n, zero(ft)]));
+      default:
+        return null;
+    }
+  }
+
+  function toColumn(kind, v) {
+    if (v === null || v === undefined) return null;
+    if (kind === "bool") return v ? 1 : 0;
+    if (kind === "json") return JSON.stringify(v);
+    return v;
+  }
+
+  function fromRow(table, r) {
+    const t = schema.tables[table];
+    const fields = schema.records[t.record].fields;
+    const row = {};
+    t.columns.forEach(([name, kind], i) => {
+      const v = r[name];
+      const ft = fields[i][1];
+      if (v === null || v === undefined) row[name] = zero(ft);
+      else if (kind === "bool") row[name] = v !== 0 && v !== false;
+      else if (kind === "json") row[name] = JSON.parse(v);
+      else row[name] = v;
+    });
+    return { row, version: r._version };
+  }
+
+  // The store D1 gives a deployed Worker. `maui dev` hands in its own, kept in localStorage.
+  function d1Store(db) {
+    const sql = (table) => schema.tables[table].sql;
+    return {
+      async ensure() {
+        const names = Object.keys(schema.tables);
+        if (names.length === 0) return;
+        await db.batch([db.prepare(schema.guard), ...names.map((n) => db.prepare(sql(n).create))]);
+        for (const n of names) {
+          // A field added since the table was made gets its column; rows stored before it read as the field's zero value.
+          const { results } = await db.prepare(sql(n).columns).all();
+          const have = new Set(results.map((c) => c.name));
+          const add = schema.tables[n].columns.filter(([c]) => !have.has(c)).map(([c]) => db.prepare(sql(n).add[c]));
+          const indexes = sql(n).indexes.map((i) => db.prepare(i));
+          if (add.length + indexes.length > 0) await db.batch([...add, ...indexes]);
+        }
+      },
+      async find(table, field, value) {
+        const r = await db.prepare(sql(table).find[field]).bind(value).first();
+        return r ? fromRow(table, r) : null;
+      },
+      async filter(table, field, value, max) {
+        const { results } = await db.prepare(sql(table).filter[field]).bind(value, max).all();
+        return results.map((r) => fromRow(table, r));
+      },
+      async all(table, max) {
+        const { results } = await db.prepare(sql(table).all).bind(max).all();
+        return results.map((r) => fromRow(table, r));
+      },
+      // One batch: first a guard for every row read, then the writes. D1 runs a batch as one
+      // transaction, so a guard that fails leaves every write unmade.
+      async commit(writes, seen) {
+        const stmts = [];
+        for (const s of seen) {
+          if (s.found) stmts.push(db.prepare(sql(s.table).guardVersion).bind(s.key, s.version));
+          else stmts.push(db.prepare(sql(s.table).guardAbsent[s.field]).bind(s.value));
+        }
+        for (const w of writes) {
+          const t = schema.tables[w.table];
+          if (w.store === "delete") stmts.push(db.prepare(sql(w.table).delete).bind(w.row[t.key]));
+          else stmts.push(db.prepare(sql(w.table).save).bind(...t.columns.map(([c, k]) => toColumn(k, w.row[c])), 1));
+        }
+        if (stmts.length > 0) await db.batch(stmts);
+      },
+    };
   }
 
   const REASONS = { 2: "division by zero", 3: "a list is full" };
@@ -166,21 +265,33 @@ export function createHost(wasmModule, schema, assets = {}) {
     return REASONS[code] || "rejected";
   }
 
-  async function run(op, input, env) {
+  async function run(op, input, store) {
+    // Rows fetched so far, by table, field and value. Every single row read is also a row
+    // this request depends on: the commit checks each is unchanged before it writes.
     const fetched = new Map();
+    const one = (table, field, value) => `${table}\u0000${field}\u0000${JSON.stringify(value)}`;
+    const many = (table, field, value) => `${table}\u0000${field}\u0000${JSON.stringify(value)}\u0000*`;
+    const seen = [];
+    async function lookup(table, field, value) {
+      const k = one(table, field, value);
+      if (!fetched.has(k)) {
+        const hit = await store.find(table, field, value);
+        fetched.set(k, hit);
+        const key = schema.tables[table].key;
+        seen.push(hit ? { table, field, value, found: true, key: hit.row[key], version: hit.version } : { table, field, value, found: false });
+      }
+      return fetched.get(k);
+    }
     // Load record arguments from storage by key, so contracts check stored values, not the client's copy.
     // A row that isn't stored yet keeps the value the client sent.
-    if (env.DB) {
+    if (store) {
       for (const load of op.load) {
         const prm = op.params[load.param];
         const slot = prm.name in input ? prm.name : prm.label;
         const sent = input[slot];
         if (!sent || typeof sent !== "object" || sent[load.key] === undefined) continue;
-        const key = sent[load.key];
-        const row = await env.DB.prepare(`SELECT value FROM "${load.table}" WHERE key = ?`).bind(String(key)).first();
-        const stored = row ? JSON.parse(row.value) : null;
-        fetched.set(`${load.table}\u0000${JSON.stringify(key)}`, stored);
-        if (stored) input = { ...input, [slot]: stored };
+        const hit = await lookup(load.table, load.key, sent[load.key]);
+        if (hit) input = { ...input, [slot]: hit.row };
       }
     }
     const now = Date.now();
@@ -191,34 +302,41 @@ export function createHost(wasmModule, schema, assets = {}) {
       let inst;
       let codec;
       const ports = {};
+      // Rows saved or deleted earlier in this call replace their stored copies in later reads.
+      const latest = (table, rows) => {
+        const key = schema.tables[table].key;
+        let out = [...rows];
+        for (const w of writes) {
+          if (w.table !== table) continue;
+          out = out.filter((r) => r[key] !== w.row[key]);
+          if (w.store === "save") out.push(w.row);
+        }
+        return out.sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0));
+      };
       for (const p of schema.ports) {
         ports[p.import] = (...args) => {
           if (p.kind === "clock") return BigInt(now);
           if (p.op === "command") {
-            writes.push({ table: p.table, key: p.key, value: codec.decode(p.params[0], args[0]) });
+            writes.push({ table: p.table, store: p.store, row: codec.decode(p.params[0], args[0]) });
             return;
           }
-          if (p.name === "all") {
-            const k = `${p.table}\u0000*`;
-            if (!fetched.has(k)) throw new Missing(p, null);
-            // Rows saved earlier in this call replace their stored copies.
-            const rows = [...fetched.get(k)];
-            for (const w of writes) {
-              if (w.table !== p.table) continue;
-              const at = rows.findIndex((r) => r[w.key] === w.value[w.key]);
-              if (at >= 0) rows[at] = w.value;
-              else if (rows.length < p.returns.max) rows.push(w.value);
+          if (p.store === "find") {
+            const value = codec.decode(p.params[0], args[0]);
+            for (let i = writes.length - 1; i >= 0; i--) {
+              const w = writes[i];
+              if (w.table === p.table && w.row[p.field] === value) return codec.encode(p.returns, w.store === "save" ? w.row : null, p.table);
             }
-            return codec.encode(p.returns, rows, p.table);
+            const k = one(p.table, p.field, value);
+            if (!fetched.has(k)) throw new Missing(p, value);
+            const hit = fetched.get(k);
+            return codec.encode(p.returns, hit ? hit.row : null, p.table);
           }
-          const key = codec.decode(p.params[0], args[0]);
-          for (let i = writes.length - 1; i >= 0; i--) {
-            const w = writes[i];
-            if (w.table === p.table && w.value[p.key] === key) return codec.encode(p.returns, w.value, p.table);
-          }
-          const k = `${p.table}\u0000${JSON.stringify(key)}`;
-          if (!fetched.has(k)) throw new Missing(p, key);
-          return codec.encode(p.returns, fetched.get(k), p.table);
+          const value = p.store === "where" ? codec.decode(p.params[0], args[0]) : null;
+          const k = many(p.table, p.field, value);
+          if (!fetched.has(k)) throw new Missing(p, value);
+          let rows = latest(p.table, fetched.get(k).map((h) => h.row));
+          if (p.store === "where") rows = rows.filter((r) => r[p.field] === value);
+          return codec.encode(p.returns, rows.slice(0, p.returns.max), p.table);
         };
       }
       inst = new WebAssembly.Instance(wasmModule, { ports });
@@ -233,13 +351,10 @@ export function createHost(wasmModule, schema, assets = {}) {
         out = inst.exports[op.export](...args);
       } catch (e) {
         if (e instanceof Missing) {
-          if (e.port.name === "all") {
-            const { results } = await env.DB.prepare(`SELECT value FROM "${e.port.table}" ORDER BY key LIMIT ?`).bind(e.port.returns.max).all();
-            fetched.set(`${e.port.table}\u0000*`, results.map((r) => JSON.parse(r.value)));
-            continue;
-          }
-          const row = await env.DB.prepare(`SELECT value FROM "${e.port.table}" WHERE key = ?`).bind(String(e.key)).first();
-          fetched.set(`${e.port.table}\u0000${JSON.stringify(e.key)}`, row ? JSON.parse(row.value) : null);
+          const p = e.port;
+          if (p.store === "find") await lookup(p.table, p.field, e.value);
+          else if (p.store === "where") fetched.set(many(p.table, p.field, e.value), await store.filter(p.table, p.field, e.value, p.returns.max));
+          else fetched.set(many(p.table, p.field, null), await store.all(p.table, p.returns.max));
           continue;
         }
         throw e;
@@ -248,11 +363,25 @@ export function createHost(wasmModule, schema, assets = {}) {
       if (rejected !== 0) return json(422, { rejected: true, reason: reasonFor(rejected) });
       if (op.kind === "query") return json(200, { result: codec.decode(op.returns, out) });
       if (writes.length > 0) {
-        await env.DB.batch(
-          writes.map((w) =>
-            env.DB.prepare(`INSERT INTO "${w.table}" (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(w.value[w.key]), JSON.stringify(w.value))
-          )
-        );
+        try {
+          await store.commit(writes, seen).catch((e) => {
+            // SQLite's own words for a guard that fired and for a second row in a unique field.
+            const msg = String((e && e.message) || e);
+            if (msg.includes("_maui_guard.ok")) throw new Conflict();
+            const dup = msg.match(/UNIQUE constraint failed: ([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/);
+            if (dup) throw new Duplicate(dup[1], dup[2]);
+            throw e;
+          });
+        } catch (e) {
+          if (e instanceof Conflict) {
+            return json(409, { error: "someone else changed this at the same moment, so nothing was saved", fix: "send the same request again" });
+          }
+          if (e instanceof Duplicate) {
+            const name = schema.records[schema.tables[e.table].record].name;
+            return json(422, { rejected: true, reason: `another ${name} already has this ${e.field}` });
+          }
+          throw e;
+        }
       }
       const owned = op.params[op.owned];
       return json(200, { ok: true, [owned.name]: codec.decode(owned.type, out) });
@@ -337,11 +466,12 @@ export function createHost(wasmModule, schema, assets = {}) {
       }
       if (input === null || typeof input !== "object" || Array.isArray(input)) return json(400, { error: "the body must be a JSON object", fix: "send {\"name\": value, ...}" });
       try {
-        if (!tablesReady && env.DB) {
-          await ensureTables(env);
+        const store = env.MAUI_DEV_STORE || (env.DB ? d1Store(env.DB) : null);
+        if (!tablesReady && store) {
+          await store.ensure();
           tablesReady = true;
         }
-        return await run(op, input, env);
+        return await run(op, input, store);
       } catch (e) {
         if (e instanceof BadInput) return json(400, { error: e.message, fix: e.fix });
         return json(500, { error: String(e) });

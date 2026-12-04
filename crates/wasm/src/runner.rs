@@ -98,6 +98,11 @@ impl<'a> Runner<'a> {
                 .map(|(i, _)| i)
                 .collect();
             let key_ty = info.key_field.map(|(rid, f)| p.fields(rid)[f].1.clone());
+            let deletes: Vec<PortOpId> = same_port
+                .iter()
+                .copied()
+                .filter(|&i| p.port_ops[i].store == Some(StoreOp::Delete))
+                .collect();
             linker
                 .func_new(
                     "ports",
@@ -110,31 +115,47 @@ impl<'a> Runner<'a> {
                             return Ok(());
                         }
                         let mut out = *caller.data().mocks.get(&pid).unwrap_or(&0);
-                        if let (Some((_, field)), Some(kt)) = (info.key_field, key_ty.as_ref()) {
-                            let key = args[0].unwrap_i64();
-                            let mem = caller.get_export("memory").and_then(|e| e.into_memory()).unwrap();
-                            // A stored row always has the key it was found by, so the stand-in row takes the key asked for.
-                            if out != 0 {
-                                let at = out as usize + 8 * field;
-                                mem.data_mut(&mut caller)[at..at + 8].copy_from_slice(&key.to_le_bytes());
-                            }
-                            let data = mem.data(&caller);
-                            let writes = caller.data().writes.clone();
-                            for (w, ptr) in writes.iter().rev() {
-                                if !same_port.contains(w) || *ptr == 0 {
-                                    continue;
+                        let mem = caller.get_export("memory").and_then(|e| e.into_memory()).unwrap();
+                        match (info.store, info.key_field, key_ty.as_ref()) {
+                            (Some(StoreOp::Find), Some((_, field)), Some(kt)) => {
+                                let key = args[0].unwrap_i64();
+                                // A stored row always has the value it was found by, so the stand-in row takes it.
+                                if out != 0 {
+                                    let at = out as usize + 8 * field;
+                                    mem.data_mut(&mut caller)[at..at + 8].copy_from_slice(&key.to_le_bytes());
                                 }
-                                let v = read_i64(data, *ptr as usize + 8 * field);
-                                let hit = if kt.is_pointer() {
-                                    text_at(data, v) == text_at(data, key)
-                                } else {
-                                    v == key
-                                };
-                                if hit {
-                                    out = *ptr;
-                                    break;
+                                // A row saved or deleted earlier in this call wins over the stored one.
+                                let data = mem.data(&caller);
+                                let writes = caller.data().writes.clone();
+                                for (w, ptr) in writes.iter().rev() {
+                                    if !same_port.contains(w) || *ptr == 0 {
+                                        continue;
+                                    }
+                                    let v = read_i64(data, *ptr as usize + 8 * field);
+                                    let hit = if kt.is_pointer() {
+                                        text_at(data, v) == text_at(data, key)
+                                    } else {
+                                        v == key
+                                    };
+                                    if hit {
+                                        out = if deletes.contains(w) { 0 } else { *ptr };
+                                        break;
+                                    }
                                 }
                             }
+                            (Some(StoreOp::Where), Some((_, field)), _) if out != 0 => {
+                                // Every row a list query returns has the value it was asked for.
+                                let key = args[0].unwrap_i64();
+                                let data = mem.data_mut(&mut caller);
+                                let n = read_i64(data, out as usize) as usize;
+                                for i in 0..n {
+                                    let item = read_i64(data, out as usize + 8 + 8 * i) as usize;
+                                    if item != 0 {
+                                        data[item + 8 * field..item + 8 * field + 8].copy_from_slice(&key.to_le_bytes());
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                         results[0] = WVal::I64(out);
                         Ok(())

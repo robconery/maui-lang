@@ -676,8 +676,90 @@ fn port_errors() {
     );
     err1(
         &base("    command save account", "    command debit account"),
-        "storage port Ledger can't provide `debit` in v0",
-        "storage ports offer `query find field`",
+        "storage port Ledger can't provide `debit`",
+        "storage commands are `command save value` and `command delete value`",
+    );
+    err1(
+        &base(
+            "      returns Account or none
+",
+            "      returns Int
+",
+        ),
+        "storage query find must return `Type or none` or `List of Type up to N`",
+        "return one stored row as `Type or none`",
+    );
+    err1(
+        &base(
+            "    query find id
+",
+            "    query find
+",
+        ),
+        "storage query find needs the Account field it looks up",
+        "write `query find id`",
+    );
+    err1(
+        &base(
+            "    query find id
+",
+            "    query find id, status
+",
+        ),
+        "storage query find matches more than one field",
+        "look up by one field",
+    );
+    err1(
+        &base(
+            "    query find id
+",
+            "    query find id is Text
+",
+        ),
+        "`id` is Text here, but Account.id is Id",
+        "remove `is Text`",
+    );
+    err1(
+        &base(
+            "    status   open | frozen
+",
+            "    status   open | frozen
+    tags     List of Text up to 3
+",
+        )
+        .replacen(
+            "    query find id
+      returns Account or none
+",
+            "    query find id
+      returns Account or none
+    query tagged tags
+      returns List of Account up to 10
+",
+            1,
+        ),
+        "rows can't be looked up by tags, a List of Text up to 3 field",
+        "look up by a field that holds Int, Text, Id, Time, Bool or a case",
+    );
+    err1(
+        &base(
+            "    command save account\n",
+            "    command save account\n    query everyone\n      returns List of Memo up to 5\n",
+        )
+        .replacen(
+            "    status   open | frozen\n",
+            "    status   open | frozen\n    memo     Memo\n      text  Text\n",
+            1,
+        ),
+        "port Ledger stores both Account and Memo",
+        "give Memo a storage port of its own",
+    );
+    err1(
+        &base("    id       Id\n", "    tags     List of Text up to 3\n    id       Id\n")
+            .replacen("    query find id\n      returns Account or none\n", "", 1)
+            .replace("    id       Id\n", ""),
+        "port Ledger has no key for Account: Account.tags can't key a row",
+        "give Account a field named id",
     );
 }
 

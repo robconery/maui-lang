@@ -26,8 +26,8 @@ module Account
 
 - `owns` names the one type the module is responsible for, with its fields beneath. `owns Money as Int` wraps a built-in type instead.
 - `uses` lists the modules this one may name or call. Anything else is a compile error.
-- `port` is an outside capability. It lists only the operations this module needs from it. Ports are the only way to do IO. A storage port offers `query find field` returning `Type or none`, `query all` returning `List of Type up to N` (the first N rows by key), and `command save value`.
-- Built-in types: `Int`, `Text`, `Bool` (`true`, `false`), `Time`, `Id`. `a | b` is a choice of named cases. `T or none` may be missing, so compare it with `none` before use. `List of T up to N` is a list with a fixed maximum.
+- `port` is an outside capability. It lists only the operations this module needs from it. Ports are the only way to do IO. A storage port keeps one type in a table, one column per field. Its queries, named freely, are lookups: one parameter named after a field returns the row with that value as `Type or none`, or the rows with it as `List of Type up to N`; with no parameter, `List of Type up to N` is the first N rows. A lookup parameter takes its field's type. `command save value` and `command delete value` write. Rows are keyed by the field `query find` looks up, else `id`; another `Type or none` lookup makes its field unique, and a save that repeats a value there is rejected.
+- Built-in types: `Int`, `Text`, `Bool` (`true`, `false`), `Time`, `Id`. `a | b` is a choice of named cases; the same cases in the same order are the same type. `T or none` may be missing, so compare it with `none` before use. `List of T up to N` is a list with a fixed maximum.
 - A field whose type is new is defined by the fields indented beneath it.
 
 ## Operations
@@ -73,7 +73,7 @@ command withdraw amount is Money, from: account
 - `value with field: expression` is a copy with that field changed. `Type with field: expression, field: expression` builds a new value.
 - Lists: `count of list` (taken before any arithmetic), `list plus item`, `sum of expression for each name in list`, `every name in list has condition`.
 - Operators: `+ - * /` on `Int` and on types wrapped `as Int`, with `*` and `/` first and `/` rounding down. `== != < <= > >=`. `and`, `or`, `not`.
-- All writes in one command, including those made by the commands it calls, commit together or not at all.
+- All writes in one command, including those made by the commands it calls, commit together or not at all. If another request changed a row this one read, nothing is written and the app answers 409; pages send it again.
 
 ## Totality
 

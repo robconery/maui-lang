@@ -43,13 +43,18 @@ function transport() {
 
 export async function call(op, args) {
   const send = await transport();
-  const res = await send(
-    new Request(new URL("/" + op.replace(/^\//, ""), location.href), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(args),
-    })
-  );
+  const request = () =>
+    send(
+      new Request(new URL("/" + op.replace(/^\//, ""), location.href), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(args),
+      })
+    );
+  // 409: another request changed a row this one read, and nothing was saved, so sending it
+  // again is safe. Twice more at most.
+  let res = await request();
+  for (let i = 0; i < 2 && res.status === 409; i++) res = await request();
   let body;
   try {
     body = await res.json();

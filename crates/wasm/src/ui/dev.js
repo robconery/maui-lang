@@ -4,40 +4,58 @@
 
 const PREFIX = "maui-dev:" + location.port + ":";
 
-// The three statements host.js sends to D1, kept in localStorage.
-function table(sql) {
-  const m = sql.match(/"([^"]+)"/);
-  return m ? m[1] : "";
-}
-
-function statement(sql, args = []) {
+// The store host.js uses, kept in localStorage: one entry per row, holding the row and its
+// version. It answers the same lookups, guards and unique fields as the D1 store, with no SQL.
+function storeFor(schema) {
+  const at = (table, key) => PREFIX + table + ":" + JSON.stringify(key);
+  const tableRows = (table) =>
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(PREFIX + table + ":"))
+      .map((k) => JSON.parse(localStorage.getItem(k)))
+      // Rows saved by maui 0.2 hold the row alone.
+      .map((v) => (v && "row" in v && "version" in v ? v : { row: v, version: 1 }))
+      .sort((a, b) => {
+        const key = schema.tables[table].key;
+        return a.row[key] < b.row[key] ? -1 : a.row[key] > b.row[key] ? 1 : 0;
+      });
   return {
-    bind: (...a) => statement(sql, a),
-    async first() {
-      if (!sql.startsWith("SELECT")) return null;
-      const v = localStorage.getItem(PREFIX + table(sql) + ":" + args[0]);
-      return v === null ? null : { value: v };
+    async ensure() {},
+    async find(table, field, value) {
+      return tableRows(table).find((r) => r.row[field] === value) || null;
     },
-    async all() {
-      const pre = PREFIX + table(sql) + ":";
-      const keys = Object.keys(localStorage).filter((k) => k.startsWith(pre)).sort().slice(0, args[0]);
-      return { results: keys.map((k) => ({ value: localStorage.getItem(k) })) };
+    async filter(table, field, value, max) {
+      return tableRows(table).filter((r) => r.row[field] === value).slice(0, max);
     },
-    async run() {
-      if (sql.startsWith("INSERT")) localStorage.setItem(PREFIX + table(sql) + ":" + args[0], args[1]);
-      return { success: true };
+    async all(table, max) {
+      return tableRows(table).slice(0, max);
+    },
+    async commit(writes, seen) {
+      for (const s of seen) {
+        const now = tableRows(s.table).find((r) => r.row[s.found ? schema.tables[s.table].key : s.field] === (s.found ? s.key : s.value));
+        if (s.found ? !now || now.version !== s.version : now) throw new Error("NOT NULL constraint failed: _maui_guard.ok");
+      }
+      const next = new Map();
+      for (const w of writes) {
+        const t = schema.tables[w.table];
+        const k = at(w.table, w.row[t.key]);
+        if (w.store === "delete") {
+          next.set(k, null);
+          continue;
+        }
+        const old = next.has(k) ? next.get(k) : JSON.parse(localStorage.getItem(k));
+        for (const f of t.unique) {
+          const clash = tableRows(w.table).find((r) => r.row[f] === w.row[f] && r.row[t.key] !== w.row[t.key]);
+          if (clash) throw new Error(`UNIQUE constraint failed: ${w.table}.${f}`);
+        }
+        next.set(k, { row: w.row, version: old ? old.version + 1 : 1 });
+      }
+      for (const [k, v] of next) {
+        if (v === null) localStorage.removeItem(k);
+        else localStorage.setItem(k, JSON.stringify(v));
+      }
     },
   };
 }
-
-const DB = {
-  prepare: (sql) => statement(sql),
-  async batch(stmts) {
-    const out = [];
-    for (const s of stmts) out.push(await s.run());
-    return out;
-  },
-};
 
 function rows() {
   return Object.keys(localStorage).filter((k) => k.startsWith(PREFIX));
@@ -50,8 +68,9 @@ window.__mauiTransport = (async () => {
     fetch("/_maui/schema.json").then((r) => r.json()),
   ]);
   const host = createHost(wasmModule, schema);
+  const store = storeFor(schema);
   return async (request) => {
-    const res = await host.fetch(request, { DB });
+    const res = await host.fetch(request, { MAUI_DEV_STORE: store });
     queueMicrotask(badge);
     return res;
   };

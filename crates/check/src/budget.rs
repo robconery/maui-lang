@@ -124,12 +124,12 @@ pub fn loaders(p: &Program, op: OpId) -> Vec<(usize, PortOpId)> {
             let Ty::Record(rid) = prm.ty else { return None };
             // The module that owns the type stores it.
             let owner = p.mods.iter().position(|m| m.owned == Some(rid))?;
+            // A `find` on the field that keys the port's rows.
             let pid = p.port_ops.iter().position(|po| {
                 po.module == owner
-                    && po.port_kind == PortKind::Storage
-                    && po.kind == OpKind::Query
+                    && po.store == Some(StoreOp::Find)
                     && matches!(po.key_field, Some((r, _)) if r == rid)
-                    && matches!(&po.returns, Some(Ty::Opt(t)) if **t == Ty::Record(rid))
+                    && p.mods[owner].ports.iter().any(|pi| pi.name == po.port && pi.key == po.key_field)
             })?;
             Some((i, pid))
         })
@@ -335,11 +335,31 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
         )),
         None => lines.push(line(Mark::Pass, "CPU", "no operation ran, nothing measured".into(), None)),
     }
-    // Queries per request.
+    // Generated SQL: every statement fixed text, every value bound.
+    if crate::sql::has_storage(p) {
+        let stmts = crate::sql::all_statements(p);
+        match stmts.iter().find_map(|s| crate::sql::verify(s).err().map(|e| (s, e))) {
+            Some((s, e)) => lines.push(line(
+                Mark::Fail,
+                "SQL",
+                format!("generated statement failed the injection check: {e}: {s}"),
+                Some("report this as a compiler bug; nothing in the source can cause it"),
+            )),
+            None => lines.push(line(
+                Mark::Pass,
+                "SQL",
+                format!("{} statements, every value bound", stmts.len()),
+                None,
+            )),
+        }
+    }
+    // Queries per request. A command that writes also checks, in the same batch, that every
+    // row it read is unchanged: one more statement per read.
     let qlimit = limits.get("d1_queries_per_request");
     let mut worst_q = 0;
     for o in &ops {
-        let q = o.io.reads + o.io.writes;
+        let guards = if o.io.writes > 0 { o.io.reads } else { 0 };
+        let q = o.io.reads + o.io.writes + guards;
         worst_q = worst_q.max(q);
         if q > qlimit {
             lines.push(line(

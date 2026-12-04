@@ -5,6 +5,7 @@
 pub mod budget;
 pub mod checker;
 pub mod ir;
+pub mod sql;
 pub mod view;
 
 pub use checker::{check_sources, Checked, FAN_OUT_CAP};

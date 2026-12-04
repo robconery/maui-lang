@@ -65,7 +65,7 @@ pub struct ModInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortKind {
-    /// Storage by convention: `find field` and `save value`, backed by D1.
+    /// Storage by convention: lookups by field, `save` and `delete`, backed by D1.
     Storage,
     /// `Clock.now`, the request time.
     Clock,
@@ -76,6 +76,23 @@ pub struct PortInfo {
     pub name: String,
     pub kind: PortKind,
     pub ops: Vec<PortOpId>,
+    /// For a storage port: the type it stores and the field that keys its rows.
+    pub key: Option<(TypeId, usize)>,
+}
+
+/// What a storage port operation does, decided by its shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreOp {
+    /// One parameter named after a field, returning `T or none`: the row with that value.
+    Find,
+    /// One parameter named after a field, returning `List of T up to N`: rows with that value.
+    Where,
+    /// No parameters, returning `List of T up to N`: the first rows by key.
+    All,
+    /// `command save value`: writes the row.
+    Save,
+    /// `command delete value`: removes the row with the value's key.
+    Delete,
 }
 
 #[derive(Debug, Clone)]
@@ -87,8 +104,10 @@ pub struct PortOpInfo {
     pub kind: OpKind,
     pub params: Vec<(String, Ty)>,
     pub returns: Option<Ty>,
-    /// For storage ports, the field of the stored record that `find` matches, or that `save` keys on.
+    /// For storage ports, the field a lookup matches, or the key `save` and `delete` use.
     pub key_field: Option<(TypeId, usize)>,
+    /// For storage ports, what the operation does.
+    pub store: Option<StoreOp>,
 }
 
 impl PortOpInfo {
@@ -219,6 +238,15 @@ pub struct Program {
 }
 
 impl Program {
+    /// Whether a field of this type is stored in a column of its own that rows can be looked up by.
+    pub fn is_column(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Int | Ty::Bool | Ty::Text | Ty::Time | Ty::Id | Ty::Choice(_) => true,
+            Ty::Wrap(id) => matches!(&self.types[*id].kind, TypeKind::Wrap(b) if self.is_column(b)),
+            _ => false,
+        }
+    }
+
     pub fn show_ty(&self, t: &Ty) -> String {
         match t {
             Ty::Int => "Int".into(),

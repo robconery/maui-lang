@@ -425,10 +425,14 @@ impl Ck {
                         return Err(());
                     }
                 }
+                // A choice is its cases: the same cases in the same order are the same type,
+                // so a parameter can take a field's cases by writing them out.
+                let cases: Vec<String> = cases.iter().map(|c| c.text.clone()).collect();
+                if let Some(id) = self.p.choices.iter().position(|c| c.cases == cases) {
+                    return Ok(Ty::Choice(id));
+                }
                 let id = self.p.choices.len();
-                self.p.choices.push(ChoiceInfo {
-                    cases: cases.iter().map(|c| c.text.clone()).collect(),
-                });
+                self.p.choices.push(ChoiceInfo { cases });
                 Ok(Ty::Choice(id))
             }
             TypeExpr::Opt(inner) => {
@@ -581,28 +585,38 @@ impl Ck {
                     name: pd.name.text.clone(),
                     kind: kind.clone(),
                     ops: vec![],
+                    key: None,
                 };
-                let mut find_key: Option<(TypeId, usize)> = None;
                 for op in &pd.ops {
-                    let mut params = Vec::new();
-                    let mut ok = true;
-                    for prm in &op.params {
-                        match self.param_ty(m, prm) {
-                            Ok(t) => params.push((prm.name.text.clone(), t)),
-                            Err(()) => ok = false,
-                        }
-                    }
                     let local = self.locals[m].clone();
                     let returns = match &op.returns {
                         Some(t) => match self.resolve_type(m, &local, t) {
                             Ok(t) => Some(t),
-                            Err(()) => {
-                                ok = false;
-                                None
-                            }
+                            Err(()) => continue,
                         },
                         None => None,
                     };
+                    // A storage query's parameter named after a field of the row takes that field's type.
+                    let row = match (&kind, op.kind, &returns) {
+                        (PortKind::Storage, OpKind::Query, Some(Ty::Opt(t) | Ty::List(t, _))) => match t.as_ref() {
+                            Ty::Record(rid) => Some(*rid),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let mut params = Vec::new();
+                    let mut ok = true;
+                    for prm in &op.params {
+                        let field = row.and_then(|rid| self.p.fields(rid).iter().find(|(f, _)| *f == prm.name.text).cloned());
+                        let t = match (&prm.ty, field) {
+                            (None, Some((_, ft))) => Ok(ft),
+                            _ => self.param_ty(m, prm),
+                        };
+                        match t {
+                            Ok(t) => params.push((prm.name.text.clone(), t)),
+                            Err(()) => ok = false,
+                        }
+                    }
                     if !ok {
                         continue;
                     }
@@ -616,6 +630,7 @@ impl Ck {
                         continue;
                     }
                     let mut key_field = None;
+                    let mut store = None;
                     match kind {
                         PortKind::Clock => {
                             if !(op.kind == OpKind::Query && op.name.text == "now" && params.is_empty() && returns == Some(Ty::Time)) {
@@ -628,49 +643,99 @@ impl Ck {
                                 continue;
                             }
                         }
-                        PortKind::Storage => {
-                            let shape = match (op.kind, op.name.text.as_str()) {
-                                (OpKind::Query, "find") => match (&returns, params.as_slice()) {
-                                    (Some(Ty::Opt(inner)), [(pname, _)]) => match inner.as_ref() {
-                                        Ty::Record(rid) => {
-                                            let idx = self.p.fields(*rid).iter().position(|(f, _)| f == pname);
-                                            match idx {
-                                                Some(i) => {
-                                                    key_field = Some((*rid, i));
-                                                    find_key = Some((*rid, i));
-                                                    true
-                                                }
-                                                None => {
-                                                    let tn = self.p.types[*rid].name.clone();
-                                                    self.err(
-                                                        m,
-                                                        op.name.span,
-                                                        format!("`find {pname}` needs {tn} to have a field named {pname}"),
-                                                        format!("name the parameter after the {tn} field it looks up"),
-                                                    );
-                                                    continue;
-                                                }
-                                            }
-                                        }
-                                        _ => false,
-                                    },
-                                    _ => false,
-                                },
-                                (OpKind::Command, "save") => matches!(params.as_slice(), [(_, Ty::Record(_))]),
-                                (OpKind::Query, "all") => {
-                                    params.is_empty() && matches!(&returns, Some(Ty::List(t, _)) if matches!(t.as_ref(), Ty::Record(_)))
-                                }
-                                _ => false,
-                            };
-                            if !shape {
+                        PortKind::Storage if op.kind == OpKind::Query => {
+                            let Some(rid) = row else {
                                 self.err(
                                     m,
                                     op.name.span,
-                                    format!("storage port {} can't provide `{}` in v0", pd.name.text, op.name.text),
-                                    "storage ports offer `query find field` returning `Type or none`, `query all` returning `List of Type up to N`, and `command save value`",
+                                    format!(
+                                        "storage query {} must return `Type or none` or `List of Type up to N`",
+                                        op.name.text
+                                    ),
+                                    "return one stored row as `Type or none`, or many as `List of Type up to N`",
                                 );
                                 continue;
+                            };
+                            let one = matches!(returns, Some(Ty::Opt(_)));
+                            let tn = self.p.types[rid].name.clone();
+                            match params.as_slice() {
+                                [] if !one => store = Some(StoreOp::All),
+                                [] => {
+                                    self.err(
+                                        m,
+                                        op.name.span,
+                                        format!("storage query {} needs the {tn} field it looks up", op.name.text),
+                                        format!("write `query {} id`, naming the parameter after a {tn} field", op.name.text),
+                                    );
+                                    continue;
+                                }
+                                [(pname, pty)] => {
+                                    let fields = self.p.fields(rid).to_vec();
+                                    let Some(i) = fields.iter().position(|(f, _)| f == pname) else {
+                                        self.err(
+                                            m,
+                                            op.name.span,
+                                            format!("`{} {pname}` needs {tn} to have a field named {pname}", op.name.text),
+                                            format!("name the parameter after the {tn} field it looks up"),
+                                        );
+                                        continue;
+                                    };
+                                    let ft = fields[i].1.clone();
+                                    if !self.p.is_column(&ft) {
+                                        self.err(
+                                            m,
+                                            op.name.span,
+                                            format!("rows can't be looked up by {pname}, a {} field", self.p.show_ty(&ft)),
+                                            "look up by a field that holds Int, Text, Id, Time, Bool or a case",
+                                        );
+                                        continue;
+                                    }
+                                    if *pty != ft {
+                                        self.err(
+                                            m,
+                                            op.name.span,
+                                            format!(
+                                                "`{pname}` is {} here, but {tn}.{pname} is {}",
+                                                self.p.show_ty(pty),
+                                                self.p.show_ty(&ft)
+                                            ),
+                                            format!(
+                                                "remove `is {}`: a lookup takes the type of the field it matches",
+                                                self.p.show_ty(pty)
+                                            ),
+                                        );
+                                        continue;
+                                    }
+                                    key_field = Some((rid, i));
+                                    store = Some(if one { StoreOp::Find } else { StoreOp::Where });
+                                }
+                                _ => {
+                                    self.err(
+                                        m,
+                                        op.name.span,
+                                        format!("storage query {} matches more than one field", op.name.text),
+                                        "look up by one field, then narrow the rows with `every` or `count of`",
+                                    );
+                                    continue;
+                                }
                             }
+                        }
+                        PortKind::Storage => {
+                            let shape = match (op.name.text.as_str(), params.as_slice()) {
+                                ("save", [(_, Ty::Record(_))]) => Some(StoreOp::Save),
+                                ("delete", [(_, Ty::Record(_))]) => Some(StoreOp::Delete),
+                                _ => None,
+                            };
+                            let Some(shape) = shape else {
+                                self.err(
+                                    m,
+                                    op.name.span,
+                                    format!("storage port {} can't provide `{}`", pd.name.text, op.name.text),
+                                    "storage commands are `command save value` and `command delete value`",
+                                );
+                                continue;
+                            };
+                            store = Some(shape);
                         }
                     }
                     let id = self.p.port_ops.len();
@@ -683,18 +748,68 @@ impl Ck {
                         params,
                         returns,
                         key_field,
+                        store,
                     });
                     info.ops.push(id);
                 }
-                // Key for save: the find key, else a field named id, else the first field.
-                for &id in &info.ops {
-                    if self.p.port_ops[id].kind == OpKind::Command {
-                        if let Ty::Record(rid) = self.p.port_ops[id].params[0].1 {
-                            let key = match find_key {
-                                Some((t, i)) if t == rid => i,
-                                _ => self.p.fields(rid).iter().position(|(f, _)| f == "id").unwrap_or(0),
-                            };
-                            self.p.port_ops[id].key_field = Some((rid, key));
+                if kind == PortKind::Storage {
+                    // A storage port keeps one type of row.
+                    let rows: Vec<(PortOpId, TypeId)> = info
+                        .ops
+                        .iter()
+                        .filter_map(|&id| {
+                            let po = &self.p.port_ops[id];
+                            match (po.key_field, &po.params.first()) {
+                                (Some((rid, _)), _) => Some((id, rid)),
+                                (None, Some((_, Ty::Record(rid)))) => Some((id, *rid)),
+                                _ => match &po.returns {
+                                    Some(Ty::List(t, _)) => match t.as_ref() {
+                                        Ty::Record(rid) => Some((id, *rid)),
+                                        _ => None,
+                                    },
+                                    _ => None,
+                                },
+                            }
+                        })
+                        .collect();
+                    if let Some(&(_, first)) = rows.first() {
+                        if let Some(&(other, _)) = rows.iter().find(|(_, r)| *r != first) {
+                            let (a, b) = (
+                                self.p.types[first].name.clone(),
+                                self.p.types[rows.iter().find(|(i, _)| *i == other).unwrap().1].name.clone(),
+                            );
+                            self.err(
+                                m,
+                                pd.name.span,
+                                format!("port {} stores both {a} and {b}", pd.name.text),
+                                format!("give {b} a storage port of its own"),
+                            );
+                        } else {
+                            // The key: the field `find` matches, else a field named id, else the first field.
+                            let fields = self.p.fields(first).to_vec();
+                            let by_find = info.ops.iter().find_map(|&id| {
+                                let po = &self.p.port_ops[id];
+                                (po.name == "find" && po.store == Some(StoreOp::Find)).then(|| po.key_field.unwrap().1)
+                            });
+                            let key = by_find.unwrap_or_else(|| fields.iter().position(|(f, _)| f == "id").unwrap_or(0));
+                            if !self.p.is_column(&fields[key].1) {
+                                let tn = self.p.types[first].name.clone();
+                                self.err(
+                                    m,
+                                    pd.name.span,
+                                    format!(
+                                        "port {} has no key for {tn}: {}.{} can't key a row",
+                                        pd.name.text, tn, fields[key].0
+                                    ),
+                                    format!("give {tn} a field named id, or add `query find field` for the field that keys it"),
+                                );
+                            }
+                            info.key = Some((first, key));
+                            for &id in &info.ops {
+                                if matches!(self.p.port_ops[id].store, Some(StoreOp::Save | StoreOp::Delete)) {
+                                    self.p.port_ops[id].key_field = Some((first, key));
+                                }
+                            }
                         }
                     }
                 }

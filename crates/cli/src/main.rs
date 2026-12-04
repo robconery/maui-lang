@@ -577,6 +577,13 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
         return Err("deploy refused: the check has errors\n  fix: run `maui check` and fix every error first".into());
     }
     let p = &run.checked.program;
+    // A field whose stored kind changed would make the rows already saved unreadable.
+    let columns_file = project.root.join(".maui").join("columns");
+    if let Ok(previous) = std::fs::read_to_string(&columns_file) {
+        if let Some((msg, fix)) = check::sql::changed_columns(&previous, p).into_iter().next() {
+            return Err(format!("deploy refused: {msg}\n  fix: {fix}"));
+        }
+    }
     let name = project_name(&project.root);
     let dir = project.root.join(".maui").join("worker");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -643,6 +650,7 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
         Some(s) => format!("https://{name}.{s}.workers.dev"),
         None => "your workers.dev address (pick a subdomain in the Cloudflare dashboard first)".into(),
     };
+    std::fs::write(&columns_file, check::sql::snapshot(p)).map_err(|e| e.to_string())?;
     println!("\nlive at {url}\nMaui is on the internet now, for free.\n");
     println!("Anyone with the address can use it. To make people sign in, open the Worker in the\nCloudflare dashboard, Settings, Domains & Routes, and turn on Cloudflare Access. Then set\nPOLICY_AUD and TEAM_DOMAIN from that dialog as the Worker's variables, and the app checks\nevery request's sign-in too.\n");
     if let Some(b) = &run.budget {
