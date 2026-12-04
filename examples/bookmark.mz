@@ -1,0 +1,73 @@
+module Bookmark
+  owns Bookmark
+    id     Id
+    owner  Text
+    url    Text
+    state  unread | read
+  port Session
+    query email
+      returns Text
+  port Bookmarks
+    query find id
+      returns Bookmark or none
+    query mine owner
+      returns List of Bookmark up to 100
+    command save bookmark
+    command delete bookmark
+
+query listed
+  returns List of Bookmark up to 100
+  reads Session, Bookmarks
+  does
+    let me = Session.email
+    Bookmarks.mine me
+
+command add bookmark
+  reads Session, Bookmarks
+  writes Bookmarks
+  requires Session.email != "" because "sign in first"
+  requires bookmark.owner == Session.email because "add bookmarks for yourself"
+  requires Bookmarks.find bookmark.id == none because "that bookmark is already saved"
+  requires bookmark.url != "" because "a bookmark needs a url"
+  requires bookmark.state == unread
+  ensures  Bookmarks.find bookmark.id == bookmark
+  example
+    given Session.email == "rob@example.com"
+    given bookmark.owner == "rob@example.com"
+    given bookmark.url == "https://maui.dog"
+    given bookmark.state == unread
+    given Bookmarks.find bookmark.id == none
+    add bookmark
+    then Bookmarks.find bookmark.id == bookmark
+  example for someone else
+    given Session.email == "rob@example.com"
+    given bookmark.owner == "kim@example.com"
+    add bookmark
+    then rejected because "add bookmarks for yourself"
+  does
+    Bookmarks.save bookmark
+
+command finish bookmark
+  reads Session
+  writes Bookmarks
+  requires bookmark.owner == Session.email because "that bookmark isn't yours"
+  ensures  bookmark.state == read
+  example
+    given Session.email == "rob@example.com"
+    given bookmark.owner == "rob@example.com"
+    finish bookmark
+    then bookmark.state == read
+  does
+    Bookmarks.save bookmark with state: read
+
+command remove bookmark
+  reads Session
+  writes Bookmarks
+  requires bookmark.owner == Session.email because "that bookmark isn't yours"
+  example
+    given Session.email == "kim@example.com"
+    given bookmark.owner == "rob@example.com"
+    remove bookmark
+    then rejected because "that bookmark isn't yours"
+  does
+    Bookmarks.delete bookmark
