@@ -52,7 +52,7 @@ command withdraw amount is Money, from: account
     Ledger.save account with balance: account.balance - amount
 ```
 
-- **Parameters.** A parameter named after a type has that type: `account` is an `Account`. Any other parameter states its type once: `amount is Money`. A word before a colon (`from:`) is a label and is written at every call. `with`, `is`, `as`, `and`, `or` and `not` can't be labels.
+- **Parameters.** A parameter named after a type has that type: `account` is an `Account`. Any other parameter states its type once: `amount is Money`. A word before a colon (`from:`) is a label and is written at every call. Over HTTP, the JSON body names each value by its parameter or its label. `with`, `is`, `as`, `and`, `or` and `not` can't be labels.
 - **Query.** Has `returns`, may `reads` ports, never `writes`. Its body ends in one expression. `result` names the returned value in `ensures` and `then`.
 - **Command.** Has no `returns`, may `reads` and `writes`. It takes exactly one value of the owned type and saves it at most once.
 - Every query and command takes or returns the owned type.

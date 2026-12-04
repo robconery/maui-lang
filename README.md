@@ -21,6 +21,8 @@ It's named after my little brown French bulldog, Maui, and I wanted the compiler
 
 ## Why
 
+[docs/WHY.md](docs/WHY.md) explains how Maui works and what makes it different, in plain terms.
+
 Agents write a lot of code now, and I end up reading it. Most languages make that hard, because the things a reviewer actually cares about (what this module is allowed to touch, what it promises, whether those promises were checked) are scattered across config, test folders and somebody's head. Maui puts all of it on the page, and the compiler holds the code to it on every change.
 
 So the deal is: teach your agent Maui, deploy your idea for free, and read the code to confirm it does what it says.

@@ -1,0 +1,63 @@
+module Rsvp
+  owns Rsvp
+    email   Text
+    answer  yes | no | maybe
+    guests  Int
+  note One answer per person to a single party invitation, keyed by the email they signed in with.
+  port Session
+    query email
+      returns Text
+  port Rsvps
+    query find email
+      returns Rsvp or none
+    query answered answer
+      returns List of Rsvp up to 200
+    command save rsvp
+
+query coming
+  returns List of Rsvp up to 200
+  reads Rsvps
+  expects 2000 a day
+  does
+    Rsvps.answered yes
+
+query headcount of: people is List of Rsvp up to 200
+  returns Int
+  example
+    given count of people == 0
+    headcount of: people
+    then result == 0
+  does
+    sum of 1 + rsvp.guests for each rsvp in people
+
+command answer rsvp
+  reads Session
+  writes Rsvps
+  expects 300 a day
+  requires Session.email != "" because "sign in first"
+  requires rsvp.email == Session.email because "answer for yourself"
+  requires rsvp.guests >= 0 because "guests can't be negative"
+  requires rsvp.guests <= 4 because "bring four guests at most"
+  requires rsvp.answer == yes or rsvp.guests == 0 because "guests come with a yes"
+  ensures  Rsvps.find rsvp.email == rsvp
+  example
+    given Session.email == "kim@example.com"
+    given rsvp.email == "kim@example.com"
+    given rsvp.answer == yes
+    given rsvp.guests == 2
+    answer rsvp
+    then Rsvps.find rsvp.email == rsvp
+  example for someone else
+    given Session.email == "kim@example.com"
+    given rsvp.email == "rob@example.com"
+    answer rsvp
+    then rejected because "answer for yourself"
+  example too many guests
+    given Session.email == "kim@example.com"
+    given rsvp.email == "kim@example.com"
+    given rsvp.answer == yes
+    given rsvp.guests == 5
+    answer rsvp
+    then rejected because "bring four guests at most"
+  does
+    Rsvps.save rsvp

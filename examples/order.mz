@@ -1,0 +1,43 @@
+module Order
+  owns Order
+    id        Text
+    event     Text
+    email     Text
+    amount    Money
+    currency  Text
+    status    paid | refunded
+  uses Money
+  note An order is one paid Stripe checkout. Its id is the checkout session id, such as cs_test_a1.
+  note Orders arrive through the receive command in webhook.mz. Refunds aren't handled yet, so nothing sets refunded.
+  port Orders
+    query find id
+      returns Order or none
+    command save order
+
+query lookup id is Text
+  returns Order or none
+  reads Orders
+  expects 1000 a day
+  does
+    Orders.find id
+
+command record order
+  reads Orders
+  writes Orders
+  expects 500 a day
+  requires Orders.find order.id == none because "that order is already recorded"
+  requires order.amount >= 0 because "an order can't be for less than nothing"
+  requires order.status == paid because "a new order starts paid"
+  ensures  Orders.find order.id == order
+  example
+    given Orders.find order.id == none
+    given order.amount == 2500
+    given order.status == paid
+    record order
+    then Orders.find order.id == order
+  example the same order twice
+    given Orders.find order.id == order
+    record order
+    then rejected because "that order is already recorded"
+  does
+    Orders.save order

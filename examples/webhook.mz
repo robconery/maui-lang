@@ -1,0 +1,71 @@
+module Webhook
+  owns Payload
+    object  Session
+      id                Text
+      amount_total      Int
+      currency          Text
+      payment_status    Text
+      customer_details  Customer or none
+        email  Text or none
+  uses Order
+  note Receives Stripe's checkout.session.completed and checkout.session.async_payment_succeeded events and records the order.
+  note Stripe posts a JSON object with the keys id, type and data. The checkout session is in data.object.
+  note receive takes id, then the labels type and data, to match. The Worker reads a JSON key by a parameter's name or its label, so Stripe's body works as it arrives.
+  note Payload is Stripe's data field, with only the parts this app reads. Other fields in the body are ignored.
+  note The example on receive is weak: the check makes up what Order.lookup finds, so it can pass without saving. A test in crates/wasm/tests/stripe.rs sends Stripe's real body.
+  note Stripe calls POST /webhook/receive. The signature is not checked yet, so read the Stripe section in the docs folder first.
+
+query buyer of: payload
+  returns Text
+  example no customer details
+    given payload.object.customer_details == none
+    buyer of: payload
+    then result == ""
+  does
+    let customer = payload.object.customer_details
+    when customer == none
+      ""
+    otherwise
+      let email = customer.email
+      when email == none
+        ""
+      otherwise
+        email
+
+query wanted kind is Text, for: payload
+  returns Bool
+  example a refund is not a new order
+    given kind == "charge.refunded"
+    wanted kind, for: payload
+    then result == false
+  example paid later
+    given kind == "checkout.session.completed"
+    given payload.object.payment_status == "unpaid"
+    wanted kind, for: payload
+    then result == false
+  example async payment
+    given kind == "checkout.session.async_payment_succeeded"
+    given payload.object.payment_status == "paid"
+    wanted kind, for: payload
+    then result == true
+  does
+    let checkout = kind == "checkout.session.completed" or kind == "checkout.session.async_payment_succeeded"
+    checkout and payload.object.payment_status == "paid"
+
+command receive id is Text, type: kind is Text, data: payload
+  expects 500 a day
+  example
+    given kind == "checkout.session.completed"
+    given payload.object.id == "cs_test_a1"
+    given payload.object.payment_status == "paid"
+    given payload.object.amount_total == 2500
+    receive "evt_1", type: kind, data: payload
+    then Order.lookup "cs_test_a1" != none
+  does
+    note Stripe sends an event again when it doesn't get a 2xx answer, so a repeat is answered 200 and changes nothing.
+    let session = payload.object
+    let known = Order.lookup session.id
+    let email = buyer of: payload
+    let go = wanted kind, for: payload
+    when go and known == none
+      Order.record Order with id: session.id, event: id, email: email, amount: session.amount_total, currency: session.currency, status: paid
