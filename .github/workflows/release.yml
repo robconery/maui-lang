@@ -99,7 +99,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp install.sh dist/
+          # Not a pre-release: install.sh downloads from releases/latest, which skips those.
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Maui $GITHUB_REF_NAME" \
             --generate-notes \
-            --prerelease
+            --latest
