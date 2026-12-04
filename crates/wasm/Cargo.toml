@@ -1,0 +1,9 @@
+[package]
+name = "wasm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+syntax = { path = "../syntax" }
+check = { path = "../check" }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }

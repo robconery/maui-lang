@@ -1,0 +1,7 @@
+[package]
+name = "check"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+syntax = { path = "../syntax" }

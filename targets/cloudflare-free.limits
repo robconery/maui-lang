@@ -1,0 +1,20 @@
+note Cloudflare Workers free plan, as published in December 2026.
+note Source: the limits table in SPEC.md and the Cloudflare pages it cites.
+note Update these numbers when Cloudflare changes them. The compiler reads this file on every check.
+requests_per_day 100000
+cpu_ms_per_request 10
+subrequests_per_request 50
+memory_mb 128
+worker_size_mib 64
+d1_queries_per_request 50
+d1_rows_read_per_day 5000000
+d1_rows_written_per_day 100000
+d1_storage_gb 5
+d1_database_mb 500
+d1_databases 10
+kv_reads_per_day 100000
+kv_writes_per_day 1000
+r2_storage_gb 10
+note Not a Cloudflare limit: how many WebAssembly instructions to count as one millisecond of CPU.
+note A conservative estimate, so the report errs toward warning early.
+wasm_instructions_per_ms 100000
