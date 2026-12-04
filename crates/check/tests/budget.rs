@@ -282,3 +282,49 @@ query everyone
     // 5,000,000 rows a day, 1,000 rows a call.
     assert!(text.contains("Counter.everyone caps at 5,000 calls a day"), "{text}");
 }
+
+/// A page's presenter runs in the browser and costs the Worker nothing, unless the module named
+/// as presenter touches storage: then it's still a Worker route and still counted.
+#[test]
+fn only_a_presenter_with_no_ports_leaves_the_budget() {
+    let text = "module Counter
+  owns Counter
+    id     Id
+    count  Int
+  port Counters
+    query all
+      returns List of Counter up to 1000
+    command save counter
+
+query start
+  returns Counter
+  does
+    Counter with id: \"a\", count: 0
+
+query everyone
+  returns List of Counter up to 1000
+  reads Counters
+  does
+    Counters.all
+";
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
+    assert!(!c.has_errors(), "{:#?}", c.diags);
+    let p = &c.program;
+    let lim = Limits::parse("test.limits", LIMITS).unwrap();
+    let with = |browser: Vec<usize>| {
+        let r = budget::report(
+            p,
+            &lim,
+            &Measured {
+                fuel: HashMap::new(),
+                memory_bytes: 0,
+                worker_bytes: 0,
+                browser,
+            },
+        );
+        budget::render(p, &r)
+    };
+    // Named as a presenter, but it reads Counters: still counted.
+    assert!(with(vec![0]).contains("Counter.everyone caps at 5,000 calls a day"));
+    assert!(with(vec![]).contains("Counter.everyone caps at 5,000 calls a day"));
+}

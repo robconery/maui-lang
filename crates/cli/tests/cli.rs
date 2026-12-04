@@ -198,6 +198,11 @@ fn the_teller_demo_checks_its_page() {
 /// the way `--dump-dom` would, so each answer selftest.js can leave is checked.
 #[cfg(unix)]
 fn check_with_browser(name: &str, dom: &str) -> (bool, String, String) {
+    check_with_chrome_script(name, &format!("cat <<'PAGE'\n{dom}\nPAGE\n"))
+}
+
+#[cfg(unix)]
+fn check_with_chrome_script(name: &str, script: &str) -> (bool, String, String) {
     use std::os::unix::fs::PermissionsExt;
     let d = scratch(name);
     let bin = d.join("bin");
@@ -208,7 +213,7 @@ fn check_with_browser(name: &str, dom: &str) -> (bool, String, String) {
         std::fs::copy(root().join("demo/teller").join(f), app.join(f)).unwrap();
     }
     let log = d.join("chrome.log");
-    let chrome = format!("#!/bin/sh\necho \"$*\" > \"{}\"\ncat <<'PAGE'\n{dom}\nPAGE\n", log.display());
+    let chrome = format!("#!/bin/sh\necho \"$*\" > \"{}\"\n{script}", log.display());
     let f = bin.join("google-chrome");
     std::fs::write(&f, chrome).unwrap();
     std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -404,5 +409,123 @@ fn deploy_reports_what_cloudflare_refused() {
         text.trim_end()
             .ends_with("fix: check that the token has Workers Scripts and D1 edit rights on this account"),
         "{text}"
+    );
+}
+
+/// A page bigger than a pipe's buffer must still be read while Chrome writes it.
+#[cfg(unix)]
+#[test]
+fn a_big_page_is_read_while_chrome_writes_it() {
+    let (ok, out, _) = check_with_chrome_script(
+        "chrome-big",
+        "i=0; while [ $i -lt 4000 ]; do echo '<p>a line of a long page, repeated to fill the pipe</p>'; i=$((i+1)); done\necho '<pre data-maui-selftest=\"pass\">the presenter showed its first screen</pre>'\n",
+    );
+    assert!(ok, "{out}");
+    assert!(out.contains("✓ opened in Chrome: the presenter showed its first screen"), "{out}");
+}
+
+/// A Chrome that refuses to run here is a note, like having none, not a failed page.
+#[cfg(unix)]
+#[test]
+fn a_chrome_that_will_not_run_is_a_note() {
+    let (ok, out, _) = check_with_chrome_script(
+        "chrome-refuses",
+        "echo 'Running as root without --no-sandbox is not supported.' >&2\nexit 1\n",
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("- not opened in a browser: Chrome would not run: Running as root without --no-sandbox is not supported."),
+        "{out}"
+    );
+}
+
+/// Runs `maui deploy` on the teller demo with a stand-in curl, and returns what it printed.
+#[cfg(unix)]
+fn deploy_with_curl(name: &str, curl: &str) -> (bool, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch(name);
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let app = d.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    for f in ["account.mz", "money.mz", "teller.mz"] {
+        std::fs::copy(root().join("demo/teller").join(f), app.join(f)).unwrap();
+    }
+    for (name, body) in [("curl", curl), ("security", "#!/bin/sh\necho t\n")] {
+        let f = bin.join(name);
+        std::fs::write(&f, body).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_maui"))
+        .args(["deploy", "."])
+        .current_dir(&app)
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), text)
+}
+
+#[cfg(unix)]
+#[test]
+fn deploy_refuses_a_token_that_sees_two_accounts() {
+    let (ok, out) = deploy_with_curl(
+        "deploy-two",
+        "#!/bin/sh\ncat > /dev/null\necho '{\"result\":[{\"id\":\"a\",\"name\":\"Rob\",\"settings\":{\"x\":[{\"id\":\"n\"}]}},{\"id\":\"b\",\"name\":\"Work\"}],\"success\":true}'\n",
+    );
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("error: the token can see 2 Cloudflare accounts, and deploy won't guess which one"),
+        "{out}"
+    );
+    assert!(out.contains("fix: make a token scoped to the one account to deploy to"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn deploy_needs_a_token_that_sees_an_account() {
+    let (ok, out) = deploy_with_curl(
+        "deploy-none",
+        "#!/bin/sh\ncat > /dev/null\necho '{\"result\":[],\"success\":true}'\n",
+    );
+    assert!(!ok, "{out}");
+    assert!(out.contains("error: the token can't see any Cloudflare account"), "{out}");
+    assert!(
+        out.contains("fix: make a token with Account: Workers Scripts and D1 edit rights"),
+        "{out}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn deploy_says_when_it_cannot_reach_cloudflare() {
+    let (ok, out) = deploy_with_curl(
+        "deploy-offline",
+        "#!/bin/sh\ncat > /dev/null\necho 'curl: (6) Could not resolve host: api.cloudflare.com' >&2\nexit 6\n",
+    );
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("error: could not reach Cloudflare: curl: (6) Could not resolve host: api.cloudflare.com"),
+        "{out}"
+    );
+    assert!(
+        out.contains("fix: check the network connection and run `maui deploy` again"),
+        "{out}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn deploy_says_when_the_database_has_no_id() {
+    let (ok, out) = deploy_with_curl(
+        "deploy-noid",
+        "#!/bin/sh\ncat > /dev/null\ncase \"$*\" in\n  *d1/database*) echo '{\"result\":{\"name\":\"app\"},\"success\":true}' ;;\n  *) echo '{\"result\":[{\"id\":\"acct-9\"}],\"success\":true}' ;;\nesac\n",
+    );
+    assert!(!ok, "{out}");
+    assert!(out.contains("error: Cloudflare made the database but sent no id"), "{out}");
+    assert!(
+        out.contains("fix: find the database `app` in the dashboard and put its id in"),
+        "{out}"
     );
 }

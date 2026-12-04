@@ -263,6 +263,16 @@ pub struct Measured {
     pub browser: Vec<ModId>,
 }
 
+/// A presenter's operations run in the browser only when none of its operations touches a port.
+/// Any module can be named as a page's presenter, and one with storage is still a Worker route.
+fn in_browser(p: &Program, m: &Measured, module: ModId) -> bool {
+    m.browser.contains(&module)
+        && p.ops
+            .iter()
+            .filter(|o| o.module == module)
+            .all(|o| o.reads.is_empty() && o.writes.is_empty())
+}
+
 fn commas(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -283,7 +293,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     let per_ms = limits.get("wasm_instructions_per_ms").max(1);
     let ops: Vec<OpBudget> = (0..p.ops.len())
         .map(|op| {
-            let io = if m.browser.contains(&p.ops[op].module) {
+            let io = if in_browser(p, m, p.ops[op].module) {
                 io(p, op)
             } else {
                 request_io(p, op)
@@ -408,7 +418,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     for o in &ops {
         let info = &p.ops[o.op];
         let full = info.export_name(&p.mods);
-        if m.browser.contains(&info.module) {
+        if in_browser(p, m, info.module) {
             continue;
         }
         if info.kind != OpKind::Command && o.io.reads == 0 && info.expects.is_none() {

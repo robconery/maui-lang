@@ -264,6 +264,15 @@ export function createHost(wasmModule, schema, assets = {}) {
   // token. When the Worker has POLICY_AUD and TEAM_DOMAIN set (the values the Access dialog
   // shows), the host checks that token too, so a request can't skip Access some other way.
   let accessKeys = null;
+  let lastRefetch = -Infinity;
+  async function certs(team, force) {
+    // A token signed with a key we haven't seen may mean Access rotated its keys: fetch again,
+    // but at most once a minute, so made-up key ids can't cost a subrequest each.
+    if (accessKeys && !(force && Date.now() - lastRefetch > 60000)) return accessKeys;
+    if (accessKeys) lastRefetch = Date.now();
+    accessKeys = (await (await fetch(`https://${team}/cdn-cgi/access/certs`)).json()).keys;
+    return accessKeys;
+  }
   const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
   async function signedIn(request, env) {
     if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return true;
@@ -275,12 +284,9 @@ export function createHost(wasmModule, schema, assets = {}) {
       const header = JSON.parse(dec.decode(b64(h)));
       const claims = JSON.parse(dec.decode(b64(p)));
       const team = String(env.TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "");
-      if (!accessKeys) accessKeys = (await (await fetch(`https://${team}/cdn-cgi/access/certs`)).json()).keys;
-      const jwk = accessKeys.find((k) => k.kid === header.kid);
-      if (!jwk) {
-        accessKeys = null;
-        return false;
-      }
+      let jwk = (await certs(team, false)).find((k) => k.kid === header.kid);
+      if (!jwk) jwk = (await certs(team, true)).find((k) => k.kid === header.kid);
+      if (!jwk) return false;
       const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
       const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64(sig), enc.encode(`${h}.${p}`));
       const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
@@ -304,6 +310,11 @@ export function createHost(wasmModule, schema, assets = {}) {
 
   return {
     async fetch(request, env) {
+      // Half the Access settings would quietly mean no sign-in at all, so it's an error instead.
+      if (env && !env.POLICY_AUD !== !env.TEAM_DOMAIN) {
+        const missing = env.POLICY_AUD ? "TEAM_DOMAIN" : "POLICY_AUD";
+        return json(500, { error: `sign-in is half set up: ${missing} is missing`, fix: `set ${missing} on the Worker to the value the Cloudflare Access dialog shows, or remove both` });
+      }
       if (!(await signedIn(request, env))) {
         return json(403, { error: "this app needs you to sign in", fix: "open the app's address in a browser and sign in through Cloudflare Access" });
       }

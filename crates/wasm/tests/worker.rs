@@ -62,6 +62,7 @@ fn worker_files_for_the_examples() {
     assert!(files.assets_js.contains(r#", "base64"],"#));
     assert!(files.entry.contains("export default createHost(wasmModule, schema, assets);"));
     // With Access turned on and its two values set, the host checks every request's token.
+    // tests/access.rs runs the check itself in headless Chrome.
     assert!(files.host.contains("if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return true;"));
     assert!(files
         .host

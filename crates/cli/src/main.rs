@@ -663,6 +663,13 @@ struct Cloudflare {
 impl Cloudflare {
     fn account(&self) -> Result<String, String> {
         let body = self.call("GET", "accounts", None, &[])?;
+        // Deploying into whichever account Cloudflare lists first could be the wrong one.
+        let n = result_objects(&body);
+        if n > 1 {
+            return Err(format!(
+                "the token can see {n} Cloudflare accounts, and deploy won't guess which one\n  fix: make a token scoped to the one account to deploy to"
+            ));
+        }
         json_str(&body, "id").ok_or_else(|| {
             "the token can't see any Cloudflare account\n  fix: make a token with Account: Workers Scripts and D1 edit rights".to_string()
         })
@@ -713,6 +720,47 @@ impl Cloudflare {
 
 /// The first string value of `key` in a JSON text. Enough for Cloudflare's replies, which
 /// put the field this tool needs first; it saves a JSON crate.
+/// How many objects the reply's `result` array holds, at its top level.
+fn result_objects(body: &str) -> usize {
+    let Some(at) = body.find("\"result\"") else { return 0 };
+    let rest = &body[at + 8..];
+    let Some(open) = rest.find(|c: char| !c.is_whitespace() && c != ':') else {
+        return 0;
+    };
+    if !rest[open..].starts_with('[') {
+        return 0;
+    }
+    let (mut depth, mut count, mut in_str, mut escaped) = (0usize, 0usize, false, false);
+    for c in rest[open..].chars() {
+        if in_str {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '[' | '{' => {
+                if c == '{' && depth == 1 {
+                    count += 1;
+                }
+                depth += 1;
+            }
+            ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    count
+}
+
 fn json_str(body: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");
     let mut rest = body;
@@ -1044,17 +1092,29 @@ fn browser_check(project: &Project, run: &Run) -> PageRun {
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg(format!("http://{addr}/"))
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => return PageRun::Skipped(format!("not opened in a browser: {} would not start: {e}", browser.display())),
     };
+    // Read while Chrome runs: a page bigger than the pipe would otherwise stall it.
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_string(&mut text);
+            }
+            text
+        })
+    };
+    let out = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let err = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
     // Chrome gets a minute of real time; a stuck one is stopped.
     let started = std::time::Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < std::time::Duration::from_secs(60) => std::thread::sleep(std::time::Duration::from_millis(50)),
             _ => {
                 let _ = child.kill();
@@ -1062,11 +1122,14 @@ fn browser_check(project: &Project, run: &Run) -> PageRun {
                 return PageRun::Fail("Chrome didn't finish loading the page in a minute".into());
             }
         }
-    }
-    let mut dom = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        use std::io::Read;
-        let _ = out.read_to_string(&mut dom);
+    };
+    let dom = out.join().unwrap_or_default();
+    let stderr = err.join().unwrap_or_default();
+    // A Chrome that won't run here (as root with no sandbox, say) is like having none.
+    if !status.success() && dom.trim().is_empty() {
+        let _ = std::fs::remove_dir_all(&profile);
+        let why = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("it exited with no output");
+        return PageRun::Skipped(format!("not opened in a browser: Chrome would not run: {why}"));
     }
     let _ = std::fs::remove_dir_all(&profile);
     selftest_result(&dom)

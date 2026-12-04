@@ -189,6 +189,16 @@ fn comments_and_scripts_are_not_read() {
 }
 
 /// Presenters that break the rules, next to the demo's modules.
+const TAGS: &str = r#"module Tags
+  owns Tags
+    names  List of Text up to 3 or none
+
+query start
+  returns Tags
+  does
+    Tags with names: none
+"#;
+
 const PANELS: &str = r#"module Panel
   owns Panel
     id     Id
@@ -253,6 +263,7 @@ fn with_panels(html: &str) -> Vec<syntax::Diag> {
     srcs.push(Source::new("panel.mz", PANELS));
     srcs.push(Source::new("wide.mz", WIDE));
     srcs.push(Source::new("flat.mz", FLAT));
+    srcs.push(Source::new("tags.mz", TAGS));
     let c = check::check_sources(srcs);
     assert!(!c.has_errors(), "{:#?}", c.diags);
     check::view::check_page(&c.program, &Source::new("pages/x.html", html))
@@ -411,5 +422,14 @@ fn an_item_event_takes_the_item() {
         r#"data-maui-event="teller/refused""#,
         "this list's items are Account, and teller/refused takes `reason` as Text",
         "make `reason` an Account in teller/refused",
+    );
+}
+
+#[test]
+fn each_over_a_list_without_fields() {
+    one(
+        with_panels(r#"<body data-maui-presenter="tags"><ul><template data-maui-each="names"><li></li></template></ul>"#),
+        "`names` is a list of Text, and items need fields to show",
+        "make it a list of a type with fields",
     );
 }
