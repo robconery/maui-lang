@@ -21,11 +21,11 @@ fn ex(name: &str) -> String {
 
 #[test]
 fn wrong_body_fails_example_and_ensures() {
-    let acct = ex("account.x").replace(
+    let acct = ex("account.mz").replace(
         "Ledger.save account with balance: account.balance - amount",
         "Ledger.save account with balance: account.balance - amount - 1",
     );
-    let out = run(&[("account.x", acct), ("money.x", ex("money.x"))]);
+    let out = run(&[("account.mz", acct), ("money.mz", ex("money.mz"))]);
     let all = out.join("\n");
     assert!(all.contains("this example breaks an `ensures` of withdraw"), "{all}");
     assert!(all.contains("= with account = Account with"), "{all}");
@@ -34,8 +34,8 @@ fn wrong_body_fails_example_and_ensures() {
 
 #[test]
 fn missing_requires_fails_rejected_example() {
-    let acct = ex("account.x").replace("  requires account.status == open\n", "");
-    let out = run(&[("account.x", acct), ("money.x", ex("money.x"))]);
+    let acct = ex("account.mz").replace("  requires account.status == open\n", "");
+    let out = run(&[("account.mz", acct), ("money.mz", ex("money.mz"))]);
     let all = out.join("\n");
     assert!(
         all.contains("example expects rejected, but this input meets every `requires`"),
@@ -46,8 +46,8 @@ fn missing_requires_fails_rejected_example() {
 
 #[test]
 fn ensures_broken_by_generated_input() {
-    let money = ex("money.x").replace("    money / count\n", "    money / count + 1\n");
-    let out = run(&[("money.x", money)]);
+    let money = ex("money.mz").replace("    money / count\n", "    money / count + 1\n");
+    let out = run(&[("money.mz", money)]);
     let all = out.join("\n");
     assert!(
         all.contains("breaks an `ensures` of share") || all.contains("a generated input breaks this `ensures`"),
@@ -58,11 +58,11 @@ fn ensures_broken_by_generated_input() {
 
 #[test]
 fn division_by_zero_is_reported() {
-    let money = ex("money.x").replace("  requires count > 0\n", "  requires count >= 0\n").replace(
+    let money = ex("money.mz").replace("  requires count > 0\n", "  requires count >= 0\n").replace(
         "  example nobody to share with\n    given count == 0\n    share of: money, among: count\n    then rejected\n",
         "",
     );
-    let out = run(&[("money.x", money)]);
+    let out = run(&[("money.mz", money)]);
     let all = out.join("\n");
     assert!(
         all.contains("share divides by zero on an input that meets every `requires`"),
@@ -108,7 +108,7 @@ command tip acc
     deposit 5, to: acc
 "
     );
-    let all = run(&[("acc.x", text)]).join("\n");
+    let all = run(&[("acc.mz", text)]).join("\n");
     assert!(all.contains("a generated input breaks this `ensures`"), "{all}");
 }
 
@@ -123,7 +123,7 @@ command double acc
     Ledger.save acc with balance: acc.balance + 1
 "
     );
-    let all = run(&[("acc.x", text)]).join("\n");
+    let all = run(&[("acc.mz", text)]).join("\n");
     assert!(
         all.contains("command double can save 2 times; a command saves at most once"),
         "{all}"
@@ -145,7 +145,7 @@ command bump acc
       Ledger.save acc with balance: acc.balance + 1
 "
     );
-    let all = run(&[("acc.x", text)]).join("\n");
+    let all = run(&[("acc.mz", text)]).join("\n");
     assert!(all.contains("a generated input breaks this `ensures`"), "{all}");
     assert!(all.contains("balance: 1234"), "{all}");
 }
@@ -156,14 +156,14 @@ fn large_numbers_are_tried() {
         "Ledger.save acc with balance: acc.balance + amount",
         "Ledger.save acc with balance: acc.balance",
     );
-    let all = run(&[("acc.x", text)]).join("\n");
+    let all = run(&[("acc.mz", text)]).join("\n");
     assert!(all.contains("a generated input breaks this `ensures`"), "{all}");
 }
 
 #[test]
 fn a_contract_no_input_can_meet_is_an_error() {
     let text = ACC.replace("  requires amount > 0\n", "  requires amount > 0\n  requires amount < 0\n");
-    let all = run(&[("acc.x", text)]).join("\n");
+    let all = run(&[("acc.mz", text)]).join("\n");
     assert!(
         all.contains("no generated input meets every `requires` of deposit, so nothing was tested"),
         "{all}"
@@ -187,6 +187,6 @@ query total big
     sum of item * item for each item in big.items
 ";
     let large = small.replace("up to 100\n", "up to 1000000\n");
-    let (s, l) = (fuel_of("big.x", small, "total"), fuel_of("big.x", &large, "total"));
+    let (s, l) = (fuel_of("big.mz", small, "total"), fuel_of("big.mz", &large, "total"));
     assert!(l > s * 5000, "a list 10,000 times longer should cost far more: {s} vs {l}");
 }

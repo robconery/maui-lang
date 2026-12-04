@@ -6,7 +6,7 @@ fn load() -> check::Checked {
     let mut paths: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     paths.sort();
     for p in paths {
-        if p.extension().and_then(|x| x.to_str()) == Some("x") {
+        if p.extension().and_then(|x| x.to_str()) == Some("mz") {
             srcs.push(Source::new(p.display().to_string(), std::fs::read_to_string(&p).unwrap()));
         }
     }

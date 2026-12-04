@@ -6,7 +6,7 @@ fn examples_check_clean() {
     let mut srcs = Vec::new();
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
-        if p.extension().and_then(|x| x.to_str()) == Some("x") {
+        if p.extension().and_then(|x| x.to_str()) == Some("mz") {
             srcs.push(Source::new(p.display().to_string(), std::fs::read_to_string(&p).unwrap()));
         }
     }

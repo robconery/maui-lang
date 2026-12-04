@@ -35,7 +35,7 @@ fn program(expects: Option<u64>) -> check::ir::Program {
         Some(n) => COUNTER.replace("EXPECTS", &n.to_string()),
         None => COUNTER.replace("  expects EXPECTS a day\n", ""),
     };
-    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
     let shown: Vec<String> = c.diags.iter().map(|d| d.to_string()).collect();
     assert!(!c.has_errors(), "{}", shown.join("\n"));
     c.program
@@ -195,7 +195,7 @@ fn declared_loads_add_up_across_operations() {
         "  does\n    Counters.save counter with count: counter.count + amount\n",
         "  does\n    Counters.save counter with count: counter.count + amount\n\ncommand reset counter\n  writes Counters\n  expects 70000 a day\n  does\n    Counters.save counter with count: 0\n",
     );
-    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
     assert!(!c.has_errors(), "{:?}", c.diags.iter().map(|d| d.to_string()).collect::<Vec<_>>());
     let p = c.program;
     let r = budget::report(&p, &limits(&[]), &measured(1000, p.ops.len()));
@@ -217,7 +217,7 @@ fn a_list_up_to_its_maximum_counts_toward_memory() {
     let text = COUNTER
         .replace("    count  Int\n", "    count  Int\n    marks  List of Int up to 10000000\n")
         .replace("  expects EXPECTS a day\n", "");
-    let c = check::check_sources(vec![Source::new("counter.x", text)]);
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
     assert!(!c.has_errors(), "{:?}", c.diags.iter().map(|d| d.to_string()).collect::<Vec<_>>());
     let p = c.program;
     let r = budget::report(&p, &limits(&[("memory_mb", "64")]), &measured(1000, p.ops.len()));

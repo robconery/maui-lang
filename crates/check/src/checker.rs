@@ -163,8 +163,8 @@ impl Ck {
                 self.err(
                     m,
                     span,
-                    format!("module {name} is in a file named {stem}.x"),
-                    format!("rename the file to {want}.x"),
+                    format!("module {name} is in a file named {stem}.mz"),
+                    format!("rename the file to {want}.mz"),
                 );
             }
             let header = self.p.mods[m].ast.header.clone();
@@ -189,7 +189,7 @@ impl Ck {
                                 m,
                                 u.span,
                                 format!("there is no module named {}", u.text),
-                                format!("check the spelling, or add {}.x to the project", u.text.to_lowercase()),
+                                format!("check the spelling, or add {}.mz to the project", u.text.to_lowercase()),
                             ),
                         }
                     }

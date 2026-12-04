@@ -122,7 +122,7 @@ fn teach_writes_and_replaces_the_reference() {
 
 #[test]
 fn read_shows_margin_marks() {
-    let (ok, out) = maui(&root(), &["read", "examples/account.x"]);
+    let (ok, out) = maui(&root(), &["read", "examples/account.mz"]);
     assert!(ok, "{out}");
     assert!(out.contains("~   ensures") || out.contains("~   requires"), "{out}");
     assert!(out.contains("✓   example"), "{out}");

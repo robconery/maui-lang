@@ -14,7 +14,7 @@ So the deal is: teach your agent Maui, deploy your idea for free, and read the c
 
 ## What a module looks like
 
-This is `maui read examples/account.x`. The marks in the left margin come from the compiler. Nobody types them.
+This is `maui read examples/account.mz`. The marks in the left margin come from the compiler. Nobody types them.
 
 ```
   module Account
@@ -76,7 +76,7 @@ Every error points at your source line and ends with a one-line fix, written for
 
 ```
 error: query grow writes Store; a query never writes
-  --> tests/arch/query_writes/fail/aa.x:12:10
+  --> tests/arch/query_writes/fail/aa.mz:12:10
    |
 12 |   writes Store
    |          ^
@@ -120,7 +120,7 @@ The first build takes a few minutes, mostly Wasmtime. Then:
 | --- | --- |
 | `maui new <name>` | Creates a project with one module and passing examples. |
 | `maui check [path]` | Parses, runs every check, runs the examples and generated inputs in Wasmtime, and prints the budget. |
-| `maui read <file.x>` | Shows a module with its margin marks. |
+| `maui read <file.mz>` | Shows a module with its margin marks. |
 | `maui deploy [path]` | Builds the Worker and deploys it to Cloudflare Workers with a D1 database. |
 | `maui teach [path]` | Writes the language reference into your agent's `CLAUDE.md` or `AGENTS.md`. |
 | `maui ship "message"` | Not built yet. |

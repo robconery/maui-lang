@@ -6,7 +6,7 @@ fn examples_parse_and_format_unchanged() {
     let mut n = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()) != Some("x") {
+        if path.extension().and_then(|e| e.to_str()) != Some("mz") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();

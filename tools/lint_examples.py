@@ -4,7 +4,7 @@
 Not a parser. It checks the shape rules a reviewer would otherwise check by eye:
 indentation, forbidden characters, which keyword may start a line in which block,
 line order inside an operation, labels that are keywords, and nested calls.
-Usage: lint_examples.py FILE.x [FILE.x ...]
+Usage: lint_examples.py FILE.mz [FILE.mz ...]
 """
 import re
 import sys

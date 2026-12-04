@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         "check" => cmd_check(arg.unwrap_or(".")),
         "read" => match arg {
             Some(f) => cmd_read(f),
-            None => Err("maui read needs a file\n  fix: run `maui read account.x`".into()),
+            None => Err("maui read needs a file\n  fix: run `maui read account.mz`".into()),
         },
         "deploy" => cmd_deploy(arg.unwrap_or(".")),
         "new" => match arg {
@@ -70,7 +70,7 @@ struct Project {
 fn load(path: &str) -> Result<Project, String> {
     let p = Path::new(path);
     if !p.exists() {
-        return Err(format!("{path} does not exist\n  fix: pass a .x file or a folder of them"));
+        return Err(format!("{path} does not exist\n  fix: pass a .mz file or a folder of them"));
     }
     let root = if p.is_file() {
         p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| PathBuf::from("."))
@@ -83,7 +83,7 @@ fn load(path: &str) -> Result<Project, String> {
     files.sort();
     if files.is_empty() {
         return Err(format!(
-            "no .x files in {}\n  fix: run `maui new NAME` to start a project",
+            "no .mz files in {}\n  fix: run `maui new NAME` to start a project",
             root.display()
         ));
     }
@@ -105,7 +105,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if path.is_dir() {
             collect(&path, out);
-        } else if path.extension().and_then(|x| x.to_str()) == Some("x") {
+        } else if path.extension().and_then(|x| x.to_str()) == Some("mz") {
             out.push(path);
         }
     }
@@ -381,7 +381,7 @@ fn cmd_read(file: &str) -> Result<bool, String> {
         .sources
         .iter()
         .find(|s| Path::new(&s.path) == target || std::fs::canonicalize(&s.path).ok() == std::fs::canonicalize(target).ok())
-        .ok_or_else(|| format!("{file} is not a .x file\n  fix: pass a module file such as account.x"))?;
+        .ok_or_else(|| format!("{file} is not a .mz file\n  fix: pass a module file such as account.mz"))?;
     let mut marks: HashMap<usize, &str> = HashMap::new();
     for d in run.checked.diags.iter().chain(run.runtime_diags.iter()) {
         if d.file == src.path && d.is_error() {
@@ -584,9 +584,9 @@ command add amount is Int, to: {snake}
 "
     );
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{snake}.x")), text).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{snake}.mz")), text).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(".gitignore"), ".maui/\n").map_err(|e| e.to_string())?;
-    println!("created {name}/{snake}.x\n\nnext:\n  cd {name}\n  maui check\n  maui deploy");
+    println!("created {name}/{snake}.mz\n\nnext:\n  cd {name}\n  maui check\n  maui deploy");
     Ok(true)
 }
 

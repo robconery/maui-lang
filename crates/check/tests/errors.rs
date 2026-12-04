@@ -64,7 +64,7 @@ fn expect(level: Level, diags: &[Diag], msg: &str, fix: &str) {
 
 #[track_caller]
 fn err1(src: &str, msg: &str, fix: &str) {
-    expect(Level::Error, &run(&[("account.x", src)]), msg, fix);
+    expect(Level::Error, &run(&[("account.mz", src)]), msg, fix);
 }
 
 #[track_caller]
@@ -79,7 +79,7 @@ fn warn(files: &[(&str, &str)], msg: &str, fix: &str) {
 
 #[test]
 fn base_is_clean() {
-    let d = run(&[("account.x", BASE), ("money.x", MONEY)]);
+    let d = run(&[("account.mz", BASE), ("money.mz", MONEY)]);
     assert!(d.is_empty(), "{:?}", d);
 }
 
@@ -499,14 +499,14 @@ fn expression_syntax_errors() {
 #[test]
 fn module_errors() {
     err(
-        &[("account.x", BASE), ("other.x", &BASE.replace("query balance_of", "query other"))],
+        &[("account.mz", BASE), ("other.mz", &BASE.replace("query balance_of", "query other"))],
         "module Account is declared twice",
         "module names are unique",
     );
     err(
-        &[("wrong.x", BASE)],
-        "module Account is in a file named wrong.x",
-        "rename the file to account.x",
+        &[("wrong.mz", BASE)],
+        "module Account is in a file named wrong.mz",
+        "rename the file to account.mz",
     );
     err1(
         &base("  port Ledger", "  uses Account\n  port Ledger"),
@@ -515,8 +515,8 @@ fn module_errors() {
     );
     err(
         &[
-            ("account.x", &base("  port Ledger", "  uses Money, Money\n  port Ledger")),
-            ("money.x", MONEY),
+            ("account.mz", &base("  port Ledger", "  uses Money, Money\n  port Ledger")),
+            ("money.mz", MONEY),
         ],
         "Money is listed twice in uses",
         "list it once",
@@ -524,7 +524,7 @@ fn module_errors() {
     err1(
         &base("  port Ledger", "  uses Nothing\n  port Ledger"),
         "there is no module named Nothing",
-        "add nothing.x to the project",
+        "add nothing.mz to the project",
     );
 }
 
@@ -535,7 +535,7 @@ fn fan_out_cap() {
         .iter()
         .map(|n| {
             (
-                format!("{}.x", n.to_lowercase()),
+                format!("{}.mz", n.to_lowercase()),
                 format!(
                     "module {n}\n  owns {n} as Int\n\nquery one {} is {n}\n  returns {n}\n  does\n    {}\n",
                     n.to_lowercase(),
@@ -546,12 +546,12 @@ fn fan_out_cap() {
         .collect();
     let top = base("  port Ledger", &format!("  uses {}\n  port Ledger", names.join(", ")));
     let mut files: Vec<(&str, &str)> = mods.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    files.push(("account.x", &top));
+    files.push(("account.mz", &top));
     err(&files, "Account uses 6 modules; the fan-out cap is 5", "split this module");
     // Five is fine.
     let five = base("  port Ledger", &format!("  uses {}\n  port Ledger", names[..5].join(", ")));
     let mut ok: Vec<(&str, &str)> = mods[..5].iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    ok.push(("account.x", &five));
+    ok.push(("account.mz", &five));
     assert!(run(&ok).iter().all(|d| !d.msg.contains("fan-out")));
 }
 
@@ -560,7 +560,7 @@ fn dependency_cycle() {
     let a = "module Aa\n  owns Aa as Int\n  uses Bb\n\nquery one aa\n  returns Aa\n  does\n    aa\n";
     let b = "module Bb\n  owns Bb as Int\n  uses Aa\n\nquery one bb\n  returns Bb\n  does\n    bb\n";
     err(
-        &[("aa.x", a), ("bb.x", b)],
+        &[("aa.mz", a), ("bb.mz", b)],
         "dependency cycle: Aa uses Bb uses Aa",
         "move what they share into a new module",
     );
@@ -570,19 +570,19 @@ fn dependency_cycle() {
 fn undeclared_dependency() {
     let src = base("    balance  Int", "    balance  Money");
     err(
-        &[("account.x", &src), ("money.x", MONEY)],
+        &[("account.mz", &src), ("money.mz", MONEY)],
         "Money belongs to module Money, which is not in uses",
         "add `uses Money` to the module header",
     );
     let src = base("    account.balance\n", "    let d = Money.double 1\n    account.balance\n");
     err(
-        &[("account.x", &src), ("money.x", MONEY)],
+        &[("account.mz", &src), ("money.mz", MONEY)],
         "Account calls Money.double, but Money is not in uses",
         "add `uses Money` to the module header",
     );
     let src = base("query balance_of account", "query balance_of account, m: money");
     err(
-        &[("account.x", &src), ("money.x", MONEY)],
+        &[("account.mz", &src), ("money.mz", MONEY)],
         "Money belongs to module Money, which is not in uses",
         "add `uses Money`",
     );
@@ -744,12 +744,12 @@ fn operation_errors() {
 fn owned_type_and_cohesion_warnings() {
     let src = format!("{BASE}\nquery twice n is Int\n  returns Int\n  does\n    n * 2\n");
     warn(
-        &[("account.x", &src)],
+        &[("account.mz", &src)],
         "query twice neither takes nor returns Account",
         "take or return an Account",
     );
     warn(
-        &[("account.x", &src)],
+        &[("account.mz", &src)],
         "module Account splits into groups that share no types: balance_of, deposit | twice",
         "split the module in two",
     );
@@ -831,7 +831,7 @@ fn value_errors() {
         "    let found = Ledger.find account.id\n    when found != none and found.balance > 0\n      found.balance\n    otherwise\n      0\n",
     ] {
         let ok = base("    account.balance\n", body).replace("  returns Int\n", "  returns Int\n  reads Ledger\n");
-        let d = run(&[("account.x", &ok)]);
+        let d = run(&[("account.mz", &ok)]);
         assert!(d.is_empty(), "{}", d.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n"));
     }
     // `or` proves nothing, so the value is still maybe none.
@@ -952,11 +952,11 @@ fn record_errors() {
     err(
         &[
             (
-                "account.x",
+                "account.mz",
                 &base("  port Ledger", "  uses Money\n  port Ledger")
                     .replace("    account.balance\n", "    let m = Money with x: 1\n    account.balance\n"),
             ),
-            ("money.x", MONEY),
+            ("money.mz", MONEY),
         ],
         "Money has no fields to fill",
         "use a number or text value instead",

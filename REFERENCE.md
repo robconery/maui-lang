@@ -1,6 +1,6 @@
 # Language reference (v0)
 
-Everything in the language is on this page. Source files end in `.x` until the language has a name. One module per file, named after the module in lowercase: `account.x`.
+Everything in the language is on this page. Source files end in `.mz`. One module per file, named after the module in lowercase: `account.mz`.
 
 ## Shape
 
