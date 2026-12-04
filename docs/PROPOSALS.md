@@ -12,3 +12,9 @@ SPEC.md is unchanged. These are the changes step 1 needs it to absorb, one reaso
 - **Add a routing rule:** every operation is exposed at `/module/operation`. The spec promises a live URL from `x new` without saying what answers at it.
 - **Add type invariants (`always`).** See question 2 in QUESTIONS.md.
 - **Number format:** the spec's prose says "2,000 calls a day". In code it is `expects 2000 a day`.
+
+## From the first compiler build
+
+- **Name the tool `maui`.** Rob named the language Maui and asked for the binary to be `maui`; SPEC.md and CLAUDE.md still say `x`.
+- **Say how ports reach asynchronous storage.** The spec says ports compile to WebAssembly imports, but D1 is asynchronous; the build uses replay (QUESTIONS, compiler build, item 3).
+- **Add a calibration line to the limits file.** CPU is measured in instructions, and the spec's limits are in milliseconds, so the file needs `wasm_instructions_per_ms`.

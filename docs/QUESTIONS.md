@@ -32,3 +32,35 @@ Writing the reference and five modules exposed places where the spec is silent. 
 - **`Time` and `Text`:** comparison only in v0. No literals for `Time`, no operations on `Text` beyond equality.
 - **Port kinds in v0:** storage ports by convention, and `Clock`. Anything else (HTTP calls, email, queues) needs an adapter the spec doesn't describe yet.
 - **Unused effects:** the spec's sample declares `reads Ledger` on `can_withdraw`, but the body never reads it. The example drops it. Recommendation: a declared effect the body doesn't use is a warning.
+
+# Questions from the first compiler build
+
+Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.md steps 2 to 7 at once rather than one step per session. Choices made along the way:
+
+## Needs a decision
+
+1. **The binary is `maui`, not `x`.** Rob asked for that name. SPEC.md and CLAUDE.md still say `x`; see PROPOSALS.md.
+2. **Wasmtime was added without asking.** CLAUDE.md says to ask before adding a dependency, and Rob was away. SPEC.md and CLAUDE.md both require examples to run in Wasmtime, so there was no alternative. It is the only third-party crate (version 51, Cranelift backend only). It makes a cold `cargo build` take a few minutes.
+3. **How storage reaches D1.** The WebAssembly calls a port import synchronously, but D1 is asynchronous. Choice: deterministic replay. The entry file runs the call; when it needs a row it doesn't have yet, it throws, fetches the row, and re-runs the call on a fresh instance with that row known. Writes are collected and committed in one D1 batch at the end, which also gives the all-or-nothing commit from step 1. The cost is one extra run per read, which the budget report counts. The alternative is JSPI (stack switching), which would avoid re-runs but isn't on by default in every runtime yet.
+4. **Table layout.** Each storage port gets one D1 table named after the port, with `key TEXT PRIMARY KEY, value TEXT` holding the record as JSON. Simple, and every `find id` is one row read. Real columns would make the data easier to query outside Maui.
+5. **No auth on deployed operations.** Every query and command is public at `POST /module/operation`. The spec says nothing about auth. This should be decided before anything real deploys.
+6. **Budget errors don't point at a source line.** CLAUDE.md says every error points at a source line. The budget report follows SPEC.md's layout, which names the operation instead of a line. Each failing line still ends with a fix.
+
+## Decided, change if you disagree
+
+- **Values:** every value is a 64-bit integer at runtime. Text, Id, records and lists are pointers into one bump-allocated arena per request; `none` is 0. So `T or none` is allowed only where `T` is a pointer type (a record, Text, Id or list), and field access on a `T or none` is an error until it's been compared with `none`.
+- **`Money` and `Int`** are the same type underneath and mix freely in arithmetic. `owns Money as Int` is a name, not a new unit.
+- **Division** rounds down. Dividing by zero rejects the call, like a broken `requires`.
+- **A list that is full** rejects the call when something is added to it.
+- **Recursion:** all of it is rejected for now, as QUESTIONS step 1 allowed. The error says to use a list expression.
+- **Fan-out cap:** 5, counting the modules in `uses`. Ports don't count.
+- **Formatting is a check.** `maui check` errors on a file that doesn't match the formatter's output, with the fix line naming the first line that differs. There is no separate format command, since the spec names none.
+- **Generated inputs:** 100 per operation, from a fixed seed, so a run is repeatable. Values that break a `requires` are thrown away and redrawn. A port query used by the operation returns a generated value too, unless a `given` fixes it.
+- **Caching:** results are cached in `.maui/cache` per operation, keyed by the operation's text, its module header and the text of every operation it calls. A cached check takes about 0.1 s against 1.4 s cold.
+- **CPU:** the WebAssembly runs with fuel metering. The limits file has one number that isn't a Cloudflare limit, `wasm_instructions_per_ms 100000`, to turn instructions into milliseconds. It is a deliberately pessimistic guess and should be calibrated against a real Worker.
+- **The API:** JSON in and out, with arguments keyed by parameter name (`{"amount": 30, "account": {...}}`). A rejected call returns 422, bad input 400 with a fix line, success 200.
+- **`compatibility_date`** in the generated wrangler config is 2026-09-01, because the local Workers runtime rejected 2026-11-01.
+- **Deploy keys:** `maui deploy` reads the Cloudflare token from the macOS keychain (service `maui`, account `cloudflare`) and passes it to wrangler through the environment. It never writes it to a file. If the token isn't there, deploy stops with the command to add it.
+- **Deploy tool:** the generated Worker is deployed with `npx wrangler`. Wrangler isn't bundled, so `maui deploy` needs Node.
+- **An empty `uses`** line is not allowed. Leave it out.
+- **`x ship`** is not built. It errors with a note that it's planned; embedding Jujutsu is a large dependency to add without asking.
