@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/maui-logo-dark.png">
-    <img src="docs/assets/maui-logo.png" width="420" alt="maui: a French bulldog's face next to the word maui, with a wave underneath">
+    <img src="docs/assets/maui-logo.png" width="420" alt="maui: a happy French bulldog's face next to the word maui, with a wave underneath">
   </picture>
 </p>
 
@@ -9,10 +9,10 @@
 
 Maui is a small compiled language that AI agents write and people read. One file holds the architecture, the contract, the tests and what's been verified, top to bottom. The compiler rejects anything that breaks the declared architecture or the contract, compiles what passes straight to WebAssembly, and ships it to Cloudflare Workers on the free plan.
 
-It's named after my little brown French bulldog, who also reads everything I write and approves of very little of it. The compiler takes after the dog: it reads every line, it is hard to impress, and it only says `Maui approves.` when there is nothing left to warn about. Until then you get `Maui approves, mostly.`
+It's named after my little brown French bulldog, Maui, and I wanted the compiler to be the same kind of buddy: happy to see you, right there next to you while you work, and always ready to help. It reads every line along with you (and your agent), points at the exact spot when something's off, and tells you how to fix it in one line. When everything checks out, `maui check` ends with `Maui does a happy wiggle.` Frenchies don't have much tail to wag, so the whole back end gets involved. I love that so much.
 
 <p align="center">
-  <img src="docs/assets/maui-surf.png" width="440" alt="Maui the French bulldog in a Hawaiian shirt and bandana, giving the side-eye next to a surfboard, a wave and a terminal prompt">
+  <img src="docs/assets/maui-surf.png" width="440" alt="Maui the French bulldog grinning in a Hawaiian shirt and a teal bandana, sitting between a surfboard, a wave and a terminal prompt">
 </p>
 
 > **Status: v0, experimental.** The compiler builds, checks and runs everything below, and the Worker runs locally against D1. Nothing here is stable yet, and the syntax will change if agents struggle to write it.
@@ -119,7 +119,7 @@ Free plan budget
             fix: declare `expects N a day` on each to turn this into pass or fail
 ✓ Writes    Account.withdraw expects 2,000 of 100,000 calls a day
 
-ok: 5 modules, 15 operations, 0 warnings, 11 budget warnings. Maui approves, mostly.
+ok: 5 modules, 15 operations, 0 warnings, 11 budget warnings. Maui is happy, with a few notes above.
 ```
 
 The limits live in [`targets/cloudflare-free.limits`](targets/cloudflare-free.limits), so when Cloudflare changes a number you edit a file, not the compiler.
@@ -139,7 +139,7 @@ maui new hello
 maui check hello
 ```
 
-`maui check` needs nothing else installed. `maui deploy` also needs Node.js, because it runs Cloudflare's Wrangler through `npx`.
+That's Maui saying hi: a project with one module and passing examples, checked and ready to deploy. `maui check` needs nothing else installed. `maui deploy` also needs Node.js, because it runs Cloudflare's Wrangler through `npx`.
 
 ### Building from source
 

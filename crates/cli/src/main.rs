@@ -16,8 +16,8 @@ const LIMITS_FILE: &str = "targets/cloudflare-free.limits";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const USAGE: &str = "  ▲   ▲
- ( -ᴥ- )   maui: a language for agents, read by people
-           named for a French bulldog who approves of very little
+ ( ^ᴥ^ )   maui: a language for agents, read by people
+           named for a little French bulldog and very good buddy
 
   maui new NAME        create a project that already deploys
   maui check [PATH]    parse, run every check, print the margin marks and the budget
@@ -403,9 +403,9 @@ fn cmd_check(path: &str) -> Result<bool, String> {
                 n => format!(", {n} budget warning{}", plural(n)),
             },
             if warnings == 0 && budget_warnings == 0 {
-                "Maui approves."
+                "Maui does a happy wiggle."
             } else {
-                "Maui approves, mostly."
+                "Maui is happy, with a few notes above."
             }
         );
     }

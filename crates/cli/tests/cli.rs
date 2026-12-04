@@ -95,8 +95,8 @@ fn new_project_passes_check() {
     assert!(ok, "a new project must pass check:\n{out}");
     assert!(!out.contains("warning:"), "{out}");
     assert!(
-        out.trim_end().ends_with("0 warnings. Maui approves."),
-        "a new project gets full approval:\n{out}"
+        out.trim_end().ends_with("0 warnings. Maui does a happy wiggle."),
+        "a new project gets a happy wiggle:\n{out}"
     );
     let (ok, out) = maui(&dir, &["new", "counter"]);
     assert!(!ok);
@@ -160,7 +160,8 @@ fn a_clean_check_ends_with_approval() {
     assert!(ok, "{out}");
     // The examples leave some operations without `expects`, so the dog has notes.
     assert!(
-        out.trim_end().ends_with("0 warnings, 11 budget warnings. Maui approves, mostly."),
+        out.trim_end()
+            .ends_with("0 warnings, 11 budget warnings. Maui is happy, with a few notes above."),
         "{out}"
     );
     assert!(out.contains("no examples, 100 generated inputs"), "{out}");
