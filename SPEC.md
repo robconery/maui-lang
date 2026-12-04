@@ -1,6 +1,6 @@
 # Maui: a language for agents, read by people
 
-Spec, draft 1. December 3, 2026. Named December 4, 2026: the language is Maui, after Rob's French bulldog, the command line tool is `maui`, and source files end in `.mz`.
+Spec, draft 2. December 4, 2026. Draft 1 was December 3. Named December 4: the language is Maui, after Rob's French bulldog, the command line tool is `maui`, and source files end in `.mz`. Draft 2 folds in docs/PROPOSALS.md, data access and sign-in, with Rob's OK.
 
 ## Summary
 
@@ -37,15 +37,15 @@ This is one module as the tool will display it in v1. The marks in the left marg
     uses Money
     port Ledger
 
-  query can_withdraw amount, from: account
-    reads Ledger
+  query can_withdraw amount is Money, from: account
+    returns Bool
     does
       amount <= account.balance
 
-  command withdraw amount, from: account
+  command withdraw amount is Money, from: account
     writes Ledger
-✓   requires amount > 0
-✓   requires amount <= account.balance
+✓   requires amount > 0 because "there is nothing to withdraw"
+✓   requires can_withdraw amount, from: account because "there is not enough money"
 ~   ensures  account.balance == before.balance - amount
 
 ✓   example
@@ -56,16 +56,16 @@ This is one module as the tool will display it in v1. The marks in the left marg
 ✓   example overdraft
       given account.balance == 100
       withdraw 500, from: account
-      then  rejected
+      then  rejected because "there is not enough money"
 
     does
-      Ledger.debit account, amount
+      Ledger.save account with balance: account.balance - amount
 ```
 
 Reading order:
 
 - **Architecture** is the first four lines. The module owns one type, may depend on Money, and may reach the outside world only through the Ledger port. Anything in a body that isn't listed there is a compile error.
-- **Contract** is the `requires` and `ensures` lines.
+- **Contract** is the `requires` and `ensures` lines. A `because` gives the reason a caller sees when the call is rejected.
 - **Tests** are the `example` blocks. They are real expressions in the language, so there is no separate test file and no glue code.
 - **Verification** is the left margin.
 - **Body** comes last, under `does`.
@@ -84,10 +84,13 @@ In v0 every `requires` and `ensures` line shows ~, because v0 has no prover. The
 
 ### Shape
 
-- Every line is a keyword followed by an expression. Indentation shows nesting. There are no braces and no annotations.
+- Every line is a keyword followed by an expression. Indentation shows nesting. There are no braces, no parentheses and no annotations.
 - There is one way to write each thing, and a built-in formatter enforces it.
 - Keywords read like English, and the grammar is strict. Free-form English is easy to read and ambiguous to write.
 - Values are immutable.
+- A parameter named after a type has that type: `account` is an `Account`. Any other parameter states its type once: `amount is Money`.
+- Calls use keyword arguments after the first: `withdraw 30, from: account`.
+- Numbers have no separators in code: `expects 2000 a day`.
 
 ### Keywords
 
@@ -102,10 +105,17 @@ In v0 every `requires` and `ensures` line shows ~, because v0 has no prover. The
 | `reads`, `writes` | Operation | The ports this operation touches, and how. |
 | `requires` | Contract | Must be true before the call. |
 | `ensures` | Contract | Must be true after the call. `before` refers to the state at entry. |
+| `because` | Contract | The reason given when a `requires` rejects a call. `then rejected because "..."` insists on that rule. |
 | `example` | Test | `given`, a call, `then`. Runs on every check. |
 | `does` | Body | The implementation. |
 | `expects` | Operation, optional | Declared load, such as 2,000 calls a day. Lets the compiler turn a limit warning into pass or fail. |
 | `actor` | v1 | A unit with private state and one thread. Compiles to a Durable Object. |
+| `returns`, `is`, `as` | Operation, parameter, type | The result type; a parameter's type; a type that wraps a built-in (`owns Money as Int`). |
+| `let`, `when`, `otherwise` | Body | Names a value; chooses between branches. |
+| `with` | Expression | A copy with fields changed: `account with balance: 0`. |
+| `note` | Anywhere | A comment line. |
+
+Type forms: `a | b` is a choice of named cases, `T or none` may be missing, and `List of T up to N` is a list with a fixed maximum. List expressions are `count of`, `sum of ... for each ... in`, `every ... in ... has` and `plus`.
 
 ### Totality
 
@@ -122,6 +132,9 @@ Two things follow from this. Contracts become much easier to check automatically
 | More dependencies than the fan-out cap | Error | v0 |
 | A query that writes | Error | v0 |
 | IO outside a declared port | Error | v0 |
+| A page that names an operation, input, presenter query or screen field that doesn't exist | Error | v0 |
+| Generated SQL with anything but fixed text and bound values | Error | v0 |
+| A deploy that changes the stored kind of a field, or a table's key | Error | v0 |
 | An operation that doesn't take or return the owned type | Warning | v0 |
 | A module whose operations split into two groups that share no types | Warning | v0 |
 | A failing example | Error | v0 |
@@ -131,7 +144,7 @@ Two things follow from this. Contracts become much easier to check automatically
 | A contract proved for all inputs | ✓ mark | v1 |
 | Compiled output that doesn't match the source | Error | v1 |
 
-Coupling rules are errors because they can be decided exactly. Cohesion can be scored but not proved, so those checks are warnings. The fan-out cap is a fixed number in the language. It is not a setting.
+Coupling rules are errors because they can be decided exactly. Cohesion can be scored but not proved, so those checks are warnings. The fan-out cap is a fixed number in the language: five. It is not a setting.
 
 The tool also records how many modules each change touches. A change that edits six modules is evidence that the boundaries are wrong.
 
@@ -145,6 +158,7 @@ The tool also records how many modules each change touches. A change that edits 
 - The compiler is written in Rust and ships as one binary.
 - Memory is one arena per request, freed when the request ends. Immutable values and a total core make this safe without a garbage collector or a borrow checker.
 - Ports compile to WebAssembly imports. A module can call only what it imports, so the runtime blocks undeclared IO even if the compiler has a bug.
+- WebAssembly calls are synchronous and D1 is not. The host runs a call, and when it needs a row it hasn't fetched, it fetches the row and runs the call again. Writes are held until the call ends and then committed in one D1 batch, which is one transaction.
 - Workers need a JavaScript entry file to load the WebAssembly and connect ports to Cloudflare bindings. The tool generates it. No application logic lives there.
 
 ### What is trusted
@@ -193,9 +207,29 @@ Free plan budget
 - An `expects` line turns a capacity warning into pass or fail.
 - CPU is measured by running the examples with instruction counting. The report says measured.
 - Every line that isn't a pass carries a one-line fix, written for the agent as much as for the person.
-- The limits live in a data file per target, so the numbers can be updated without a new compiler. Cloudflare changed two of them in September 2026.
+- The limits live in a data file per target, so the numbers can be updated without a new compiler. Cloudflare changed two of them in September 2026. The file also holds `wasm_instructions_per_ms`, which turns counted instructions into milliseconds.
 - The default storage port is D1 or Durable Object SQLite. KV's 1,000 writes a day is too low for a default.
 - D1 fails queries once a daily limit is passed and stays that way until midnight UTC. That is why the report runs on every check.
+
+## Data access
+
+- **A storage port keeps one type in a D1 table,** one column per field. Its queries are named freely, and their shape says what they do. One parameter named after a field, returning `T or none`, finds the row with that value. One such parameter returning `List of T up to N` finds the rows with it. No parameter, returning a list, gives the first N rows. `command save value` and `command delete value` write.
+- **Keys and unique fields.** Rows are keyed by the field `query find` looks up, else `id`. Any other `T or none` lookup makes its field unique, and a save that repeats a value there is rejected.
+- **Changing fields.** New fields get new columns on the Worker's first request. `maui deploy` refuses a change to a stored field's kind or to a table's key.
+- **Only the compiler writes SQL.** Every statement is fixed text with `?` for each value. `maui check` verifies this and shows `✓ SQL  N statements, every value bound`. Source code can't reach SQL, so injection isn't possible.
+- **Concurrent writes.** Every row has a version. A command whose rows, or whose listed tables, changed after it read them writes nothing and answers 409. The page sends it again, up to twice.
+- **Postgres later.** The host talks to a store layer with find, filter, all and commit. Postgres, with relational and document storage, can come later through Cloudflare's Hyperdrive, behind the same layer, so Cloudflare stays the only target.
+
+## Who is signed in
+
+`port Session` with `query email` returning `Text` is built in, like `port Clock` with `query now`. The email comes only from a Cloudflare Access token whose signature, audience and expiry the host has checked. With no sign-in on the Worker it is `""`, so a rule like `requires Session.email == account.owner` refuses everyone until sign-in is on. `maui dev` signs everyone in as `dev@localhost`.
+
+## Pages
+
+- HTML, CSS and JavaScript in `pages/` are served with the app. Without `pages/index.html`, the app serves a generated page with a form for each operation.
+- Pages follow model view presenter with a passive view. The model is the app's modules. The presenter is a module whose owned type is the screen: a `start` query builds the first screen, and every other query takes what happened plus the screen and returns the next one. The view is plain HTML that names operations and presenter queries with `data-maui` attributes and holds no logic.
+- Every operation answers at `/module/operation`.
+- No Node and no npm. The tool ships the small script that connects pages to operations.
 
 ## Commands
 
@@ -203,9 +237,10 @@ Free plan budget
 | --- | --- |
 | `maui new` | Creates a project that already deploys: one module, passing examples and a live URL. |
 | `maui check` | Parses, runs every check, and prints the margin marks and the budget report. |
+| `maui dev` | Serves the app locally with no account and no Node. Operations run in the browser tab, and data stays there. |
 | `maui read` | Shows a module with its margin marks. |
 | `maui ship "message"` | Records the change. The compiler states what changed in terms of contracts and dependencies. |
-| `maui deploy` | Compiles and deploys to Workers, then prints the live URL and the budget summary. |
+| `maui deploy` | Compiles and deploys to Workers through Cloudflare's API, then prints the live URL and the budget summary. It needs no Wrangler and no Node. |
 | `maui teach` | Writes the language reference into the agent's instructions file. |
 
 ### Keys
@@ -248,8 +283,6 @@ Elegance won't be enough. The bar those deals set is adoption that ends in deplo
 
 ## Open questions
 
-- Call syntax. The draft uses Ruby-style keyword arguments, as in `withdraw 30, from: account`.
-- The fan-out cap. Proposed: five.
 - Which prover v1 uses.
 - The license.
 - Whether history should move from R2 to Artifacts once Artifacts has a free tier.
