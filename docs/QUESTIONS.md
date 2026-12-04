@@ -66,9 +66,9 @@ Rob asked for a working end-to-end build in one go, so this pass covers PROMPTS.
 - **Caching:** results are cached in `.maui/cache` per operation, keyed by the operation's text, its module header and the text of every operation it calls. A cached check takes about 0.1 s against 1.4 s cold.
 - **CPU:** the WebAssembly runs with fuel metering. The limits file has one number that isn't a Cloudflare limit, `wasm_instructions_per_ms 100000`, to turn instructions into milliseconds. It is a deliberately pessimistic guess and should be calibrated against a real Worker.
 - **The API:** JSON in and out, with arguments keyed by parameter name (`{"amount": 30, "account": {...}}`). A rejected call returns 422, bad input 400 with a fix line, success 200.
-- **`compatibility_date`** in the generated wrangler config is 2026-09-01, because the local Workers runtime rejected 2026-11-01.
-- **Deploy keys:** `maui deploy` reads the Cloudflare token from the macOS keychain (service `maui`, account `cloudflare`) and passes it to wrangler through the environment. It never writes it to a file. If the token isn't there, deploy stops with the command to add it.
-- **Deploy tool:** the generated Worker is deployed with `npx wrangler`. Wrangler isn't bundled, so `maui deploy` needs Node.
+- **`compatibility_date`** for the Worker is 2026-09-01, because the local Workers runtime rejected 2026-11-01.
+- **Deploy keys:** `maui deploy` reads the Cloudflare token from the macOS keychain (service `maui`, account `cloudflare`) and passes it to curl on standard input, never on a command line. It never writes it to a file. If the token isn't there, deploy stops with the command to add it.
+- **Deploy tool:** `maui deploy` calls Cloudflare's API with the system `curl`: find the account, make the D1 database once (its id is kept in `.maui/d1-id`), upload the Worker's modules in one multipart request, and turn on its workers.dev address. No Node and no new crate. Replies are read with a small string search instead of a JSON crate. Pages are still inside the Worker script; moving them to Workers Static Assets is next, since asset requests are free.
 - **An empty `uses`** line is not allowed. Leave it out.
 - **`maui ship`** is not built. It errors with a note that it's planned; embedding Jujutsu is a large dependency to add without asking.
 

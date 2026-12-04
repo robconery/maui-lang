@@ -193,3 +193,103 @@ fn a_broken_page_fails_the_check() {
     assert!(out.contains("pages/index.html:1:7"), "{out}");
     assert!(out.contains("= fix: did you mean `data-maui=\"account/lookup\"`?"), "{out}");
 }
+
+/// `maui deploy` talks to Cloudflare through curl. Stand-ins for `curl` and `security` on the
+/// PATH answer the way Cloudflare and the keychain would, and log what deploy sent.
+#[cfg(unix)]
+#[test]
+fn deploy_uses_the_cloudflare_api_with_no_node() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("deploy");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let app = d.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    for f in ["account.mz", "money.mz", "teller.mz"] {
+        std::fs::copy(root().join("demo/teller").join(f), app.join(f)).unwrap();
+    }
+    let log = d.join("curl.log");
+    let curl = format!(
+        r#"#!/bin/sh
+echo "ARGS $*" >> "{log}"
+echo "STDIN $(cat)" >> "{log}"
+case "$*" in
+  *"/d1/database"*) echo '{{"result":{{"uuid":"db-123","name":"x"}},"success":true}}' ;;
+  *"/workers/subdomain"*) echo '{{"result":{{"subdomain":"rob"}},"success":true}}' ;;
+  *"v4/accounts "*|*"v4/accounts") echo '{{"result":[{{"id":"acct-9","name":"Rob"}}],"success":true}}' ;;
+  *) echo '{{"result":{{}},"success":true,"errors":[]}}' ;;
+esac
+"#,
+        log = log.display()
+    );
+    let security = "#!/bin/sh\necho test-token-xyz\n";
+    for (name, body) in [("curl", curl.as_str()), ("security", security)] {
+        let f = bin.join(name);
+        std::fs::write(&f, body).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_maui"))
+        .args(["deploy", "."])
+        .current_dir(&app)
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("made the D1 database app"), "{text}");
+    assert!(text.contains("live at https://app.rob.workers.dev"), "{text}");
+    let sent = std::fs::read_to_string(&log).unwrap();
+    // The token only ever goes over standard input.
+    for line in sent.lines().filter(|l| l.starts_with("ARGS")) {
+        assert!(!line.contains("test-token-xyz"), "{line}");
+    }
+    assert!(sent.contains(r#"STDIN header = "Authorization: Bearer test-token-xyz""#), "{sent}");
+    assert!(
+        sent.contains("-X PUT https://api.cloudflare.com/client/v4/accounts/acct-9/workers/scripts/app"),
+        "{sent}"
+    );
+    assert!(sent.contains("app.wasm=@"), "{sent}");
+    assert!(sent.contains("type=application/javascript+module"), "{sent}");
+    assert!(!sent.contains("wrangler"), "{sent}");
+    let meta = std::fs::read_to_string(app.join(".maui/worker/metadata.json")).unwrap();
+    assert!(meta.contains(r#""bindings":[{"type":"d1","name":"DB","id":"db-123"}]"#), "{meta}");
+    assert_eq!(std::fs::read_to_string(app.join(".maui/d1-id")).unwrap(), "db-123");
+}
+
+#[cfg(unix)]
+#[test]
+fn deploy_reports_what_cloudflare_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("deploy-refused");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let app = d.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::copy(root().join("examples/money.mz"), app.join("money.mz")).unwrap();
+    let curl =
+        "#!/bin/sh\ncat > /dev/null\necho '{\"success\":false,\"errors\":[{\"code\":10000,\"message\":\"Authentication error\"}]}'\n";
+    for (name, body) in [("curl", curl), ("security", "#!/bin/sh\necho t\n")] {
+        let f = bin.join(name);
+        std::fs::write(&f, body).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_maui"))
+        .args(["deploy", "."])
+        .current_dir(&app)
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!out.status.success());
+    assert!(
+        text.contains("error: Cloudflare said no to GET accounts: Authentication error"),
+        "{text}"
+    );
+    assert!(
+        text.trim_end()
+            .ends_with("fix: check that the token has Workers Scripts and D1 edit rights on this account"),
+        "{text}"
+    );
+}

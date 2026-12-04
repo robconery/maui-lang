@@ -139,7 +139,7 @@ maui new hello
 maui check hello
 ```
 
-That's Maui saying hi: a project with one module and passing examples, checked and ready to deploy. `maui check` needs nothing else installed. `maui deploy` also needs Node.js, because it runs Cloudflare's Wrangler through `npx`.
+That's Maui saying hi: a project with one module and passing examples, checked and ready to deploy. `maui check` and `maui dev` need nothing else installed. `maui deploy` talks to Cloudflare's API with the `curl` your system already has. No Node, no npm.
 
 ### Building from source
 

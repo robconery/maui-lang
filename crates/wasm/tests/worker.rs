@@ -1,5 +1,5 @@
 //! The generated Worker files for the examples. The test also leaves them in
-//! target/worker-examples, so they can be run locally with `npx wrangler dev`.
+//! target/worker-examples, so anyone with Wrangler can also run them under `wrangler dev`.
 
 use syntax::Source;
 
@@ -71,7 +71,7 @@ fn worker_files_for_the_examples() {
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/worker-examples");
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(out.join("app.wasm"), &files.wasm).unwrap();
-    std::fs::write(out.join("schema.json"), &files.schema).unwrap();
+    std::fs::write(out.join("schema.js"), &files.schema_js).unwrap();
     std::fs::write(out.join("index.js"), &files.entry).unwrap();
     std::fs::write(out.join("host.js"), &files.host).unwrap();
     std::fs::write(out.join("assets.js"), &files.assets_js).unwrap();

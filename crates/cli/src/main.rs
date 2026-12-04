@@ -532,31 +532,68 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
     let dir = project.root.join(".maui").join("worker");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let id_file = project.root.join(".maui").join("d1-id");
-    let db_id = std::fs::read_to_string(&id_file).ok().map(|s| s.trim().to_string());
+    let mut db_id = std::fs::read_to_string(&id_file)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let pages = read_pages(&project.root);
     write_worker(p, &name, db_id.as_deref(), &dir, &pages)?;
     println!("built the Worker in {}", dir.display());
     let Some(token) = keychain_token() else {
         return Err(format!(
-            "no Cloudflare API token in the keychain\n  the Worker is built; try it locally with `npx wrangler dev` in {}\n  fix: run `security add-generic-password -s maui -a cloudflare -w` and paste a token with Workers and D1 edit rights",
+            "no Cloudflare API token in the keychain\n  the Worker is built in {}; `maui dev` previews it with no account\n  fix: run `security add-generic-password -s maui -a cloudflare -w` and paste a token with Workers and D1 edit rights",
             dir.display()
         ));
     };
+    let cf = Cloudflare { token };
+    let account = cf.account()?;
     let needs_db = p.port_ops.iter().any(|po| po.port_kind == check::ir::PortKind::Storage);
     if needs_db && db_id.is_none() {
-        let out = wrangler(&dir, &token, &["d1", "create", &name])?;
-        let id = out
-            .lines()
-            .find_map(|l| l.split_once("database_id").map(|(_, r)| r.trim_matches(|c: char| c == ' ' || c == '=' || c == '"' || c == ':' || c == ',').to_string()))
-            .ok_or_else(|| format!("could not read the new D1 database id from wrangler\n{out}\n  fix: create it with `npx wrangler d1 create {name}` and put its id in {}", id_file.display()))?;
+        let body = cf.call(
+            "POST",
+            &format!("accounts/{account}/d1/database"),
+            Some(&format!("{{\"name\":\"{name}\"}}")),
+            &[],
+        )?;
+        let id = json_str(&body, "uuid").ok_or_else(|| {
+            format!(
+                "Cloudflare made the database but sent no id\n  fix: find the database `{name}` in the dashboard and put its id in {}",
+                id_file.display()
+            )
+        })?;
         std::fs::write(&id_file, &id).map_err(|e| e.to_string())?;
-        write_worker(p, &name, Some(&id), &dir, &pages)?;
+        println!("made the D1 database {name}");
+        db_id = Some(id);
+        write_worker(p, &name, db_id.as_deref(), &dir, &pages)?;
     }
-    let out = wrangler(&dir, &token, &["deploy"])?;
-    let url = out
-        .split_whitespace()
-        .find(|w| w.starts_with("https://") && w.contains("workers.dev"))
-        .unwrap_or("(see wrangler output above)");
+    // One multipart upload: the metadata, then every module.
+    let mut bindings = String::new();
+    if let (true, Some(id)) = (needs_db, &db_id) {
+        bindings = format!("{{\"type\":\"d1\",\"name\":\"DB\",\"id\":\"{id}\"}}");
+    }
+    let metadata = format!("{{\"main_module\":\"index.js\",\"compatibility_date\":\"{COMPATIBILITY_DATE}\",\"bindings\":[{bindings}]}}");
+    std::fs::write(dir.join("metadata.json"), &metadata).map_err(|e| e.to_string())?;
+    let part = |field: &str, file: &str, ty: &str| format!("{field}=@{};type={ty}", dir.join(file).display());
+    let form = [
+        part("metadata", "metadata.json", "application/json"),
+        part("index.js", "index.js", "application/javascript+module"),
+        part("host.js", "host.js", "application/javascript+module"),
+        part("assets.js", "assets.js", "application/javascript+module"),
+        part("schema.js", "schema.js", "application/javascript+module"),
+        part("app.wasm", "app.wasm", "application/wasm"),
+    ];
+    cf.call("PUT", &format!("accounts/{account}/workers/scripts/{name}"), None, &form)?;
+    cf.call(
+        "POST",
+        &format!("accounts/{account}/workers/scripts/{name}/subdomain"),
+        Some("{\"enabled\":true}"),
+        &[],
+    )?;
+    let sub = cf.call("GET", &format!("accounts/{account}/workers/subdomain"), None, &[])?;
+    let url = match json_str(&sub, "subdomain") {
+        Some(s) => format!("https://{name}.{s}.workers.dev"),
+        None => "your workers.dev address (pick a subdomain in the Cloudflare dashboard first)".into(),
+    };
     println!("\nlive at {url}\nMaui is on the internet now, for free.\n");
     if let Some(b) = &run.budget {
         print!("{}", budget::render(p, b));
@@ -564,33 +601,106 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+const COMPATIBILITY_DATE: &str = "2026-09-01";
+
+/// Cloudflare's API, called with the `curl` that ships with macOS, Linux and Windows,
+/// so deploying needs no Node and no extra crate. The token goes to curl on standard
+/// input, never on its command line, where other programs could read it.
+struct Cloudflare {
+    token: String,
+}
+
+impl Cloudflare {
+    fn account(&self) -> Result<String, String> {
+        let body = self.call("GET", "accounts", None, &[])?;
+        json_str(&body, "id").ok_or_else(|| {
+            "the token can't see any Cloudflare account\n  fix: make a token with Account: Workers Scripts and D1 edit rights".to_string()
+        })
+    }
+
+    fn call(&self, method: &str, path: &str, json: Option<&str>, form: &[String]) -> Result<String, String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let url = format!("https://api.cloudflare.com/client/v4/{path}");
+        let mut cmd = Command::new("curl");
+        cmd.args(["-sS", "-K", "-", "-X", method, &url]);
+        if let Some(j) = json {
+            cmd.args(["-H", "content-type: application/json", "--data-binary", j]);
+        }
+        for f in form {
+            cmd.args(["-F", f]);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("could not run curl: {e}\n  fix: install curl, which deploy uses to reach Cloudflare"))?;
+        let config = format!("header = \"Authorization: Bearer {}\"\n", self.token.replace('"', ""));
+        child
+            .stdin
+            .take()
+            .ok_or("curl has no input")?
+            .write_all(config.as_bytes())
+            .map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let body = String::from_utf8_lossy(&out.stdout).to_string();
+        if !out.status.success() {
+            return Err(format!(
+                "could not reach Cloudflare: {}\n  fix: check the network connection and run `maui deploy` again",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        if !body.replace(' ', "").contains("\"success\":true") {
+            let why = json_str(&body, "message").unwrap_or_else(|| body.chars().take(300).collect());
+            return Err(format!(
+                "Cloudflare said no to {method} {path}: {why}\n  fix: check that the token has Workers Scripts and D1 edit rights on this account"
+            ));
+        }
+        Ok(body)
+    }
+}
+
+/// The first string value of `key` in a JSON text. Enough for Cloudflare's replies, which
+/// put the field this tool needs first; it saves a JSON crate.
+fn json_str(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let mut rest = body;
+    while let Some(i) = rest.find(&needle) {
+        rest = &rest[i + needle.len()..];
+        let after = rest.trim_start();
+        let Some(after) = after.strip_prefix(':') else { continue };
+        let after = after.trim_start();
+        let Some(after) = after.strip_prefix('"') else { continue };
+        let mut out = String::new();
+        let mut chars = after.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return Some(out),
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        out.push(n);
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+        return None;
+    }
+    None
+}
+
 fn write_worker(p: &Program, name: &str, db: Option<&str>, dir: &Path, pages: &[(String, Vec<u8>)]) -> Result<(), String> {
     let files = wasm::worker::build(p, name, db, pages);
     let w = |f: &str, b: &[u8]| std::fs::write(dir.join(f), b).map_err(|e| format!("can't write {f}: {e}"));
     w("app.wasm", &files.wasm)?;
-    w("schema.json", files.schema.as_bytes())?;
+    w("schema.js", files.schema_js.as_bytes())?;
     w("index.js", files.entry.as_bytes())?;
     w("host.js", files.host.as_bytes())?;
     w("assets.js", files.assets_js.as_bytes())?;
+    // For anyone who wants to run it under Wrangler themselves. maui deploy doesn't need it.
     w("wrangler.toml", files.wrangler.as_bytes())?;
     Ok(())
-}
-
-fn wrangler(dir: &Path, token: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("npx")
-        .arg("--yes")
-        .arg("wrangler")
-        .args(args)
-        .current_dir(dir)
-        .env("CLOUDFLARE_API_TOKEN", token)
-        .output()
-        .map_err(|e| format!("could not run wrangler: {e}\n  fix: install Node.js, which provides npx"))?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    print!("{text}");
-    if !out.status.success() {
-        return Err(format!("wrangler {} failed\n  fix: read the wrangler output above", args.join(" ")));
-    }
-    Ok(text)
 }
 
 // ---- pages and dev ----

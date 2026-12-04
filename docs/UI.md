@@ -105,12 +105,12 @@ The next step, if Rob wants a browser in the loop: `maui check` could start the 
 
 ## Deploying without Node
 
-`maui deploy` runs `npx wrangler` today, so it needs Node. That conflicts with the goal. The fix is for the binary to call Cloudflare's API itself: find the account, create the D1 database, upload the Worker's modules in one multipart request, and turn on its workers.dev address. Two ways to make the HTTPS calls:
+Built, December 4: `maui deploy` no longer runs Wrangler. The binary calls Cloudflare's API itself: find the account, create the D1 database, upload the Worker's modules in one multipart request, and turn on its workers.dev address. Two ways to make the HTTPS calls:
 
 - **Run `curl`**, which ships with macOS, most Linux systems and Windows 10 and later. No new crate. The token goes to curl on standard input, never on the command line.
 - **Add an HTTP client crate** such as `ureq` with `rustls`. One binary with no outside tools, at the cost of a dependency.
 
-I'd start with `curl`. Not built yet: it can't be tested without a token, and CLAUDE.md asks for a go-ahead before adding a dependency.
+It uses `curl`. The tests stand in for curl and Cloudflare, so the first real deploy is still the first time it meets the live API.
 
 The same change should move pages to Workers Static Assets. Requests for static assets are free and unlimited, and they don't count toward the free plan's 100,000 requests a day ([Cloudflare](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)), so only operation calls would use up the budget. The prototype puts the pages inside the Worker script instead, so it works with today's deploy.
 
