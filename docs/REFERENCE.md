@@ -26,7 +26,7 @@ module Account
 
 - `owns` names the one type the module is responsible for, with its fields beneath. `owns Money as Int` wraps a built-in type instead.
 - `uses` lists the modules this one may name or call. Anything else is a compile error.
-- `port` is an outside capability. It lists only the operations this module needs from it. Ports are the only way to do IO.
+- `port` is an outside capability. It lists only the operations this module needs from it. Ports are the only way to do IO. A storage port offers `query find field` returning `Type or none`, `query all` returning `List of Type up to N` (the first N rows by key), and `command save value`.
 - Built-in types: `Int`, `Text`, `Bool` (`true`, `false`), `Time`, `Id`. `a | b` is a choice of named cases. `T or none` may be missing, so compare it with `none` before use. `List of T up to N` is a list with a fixed maximum.
 - A field whose type is new is defined by the fields indented beneath it.
 
@@ -85,6 +85,7 @@ command withdraw amount is Money, from: account
 - Every app serves a generated page with a form for each operation. HTML, CSS and JavaScript files in `pages/` are served too; `pages/index.html` replaces the generated page, which moves to `/_maui/`.
 - **Model, view, presenter.** The presenter is a module whose owned type is the screen. `query start` returns the first screen; every other query takes the screen and at most one other value and returns the next screen. The view is HTML that only shows the screen and names events.
 - `<body data-maui-presenter="teller">` names the presenter. `<form data-maui="account/withdraw">` calls an operation; input names are parameter names, with dots for fields (`account.id`). `data-maui-then="teller/saved"` gets the answer and `data-maui-else="teller/refused"` gets the `because` reason as `Text`. `<button data-maui-event="teller/start">` runs a query on the screen alone.
+- `<template data-maui-each="accounts">` repeats its content for each item of a list field; inside, paths read the item and `data-maui-event` hands the item to the query. `<form data-maui-auto>` is sent when the page opens and after every successful command.
 - `data-maui-text="account.balance"` shows a screen field, `data-maui-value` fills an input, `data-maui-show="account"` shows while set (`tone:bad` matches a case, `!` turns it around), `data-maui-mark="tone"` sets `data-tone` for CSS.
 - `maui check` reads every page: a name it uses that doesn't exist is an error. `maui dev` previews the app in a browser.
 

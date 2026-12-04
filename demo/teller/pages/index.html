@@ -18,6 +18,18 @@
   </header>
 
   <section class="card" data-maui-show="!account">
+    <form data-maui="account/everyone" data-maui-then="teller/listed" data-maui-auto hidden></form>
+    <div class="list" data-maui-show="accounts">
+      <h2>Accounts</h2>
+      <ul>
+        <template data-maui-each="accounts">
+          <li><button type="button" class="row" data-maui-event="teller/picked">
+            <strong data-maui-text="id"></strong>
+            <span><span data-maui-text="balance"></span> cents</span>
+          </button></li>
+        </template>
+      </ul>
+    </div>
     <form data-maui="account/lookup" data-maui-then="teller/found" data-maui-else="teller/refused">
       <h2>Look up an account</h2>
       <label>Account id <input name="id" required autocomplete="off"></label>

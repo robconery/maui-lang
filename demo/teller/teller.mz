@@ -1,8 +1,9 @@
 module Teller
   owns Teller
-    account  Account or none
-    message  Text
-    tone     quiet | good | bad
+    account   Account or none
+    accounts  List of Account up to 100 or none
+    message   Text
+    tone      quiet | good | bad
   uses Account
   note The presenter for pages/index.html: each query takes what happened and the screen, and returns the new screen.
 
@@ -13,7 +14,7 @@ query start
     start
     then result.tone == quiet
   does
-    Teller with account: none, message: "Open an account, or look one up by its id.", tone: quiet
+    Teller with account: none, accounts: none, message: "Open an account, or pick one.", tone: quiet
 
 query found answer is Account or none, on: teller
   returns Teller
@@ -46,3 +47,22 @@ query refused reason is Text, on: teller
     then result.tone == bad
   does
     teller with message: reason, tone: bad
+
+query listed rows is List of Account up to 100, on: teller
+  returns Teller
+  ensures result.accounts == rows
+  example
+    given count of rows == 0
+    listed rows, on: teller
+    then result.tone == teller.tone
+  does
+    teller with accounts: rows
+
+query picked account, on: teller
+  returns Teller
+  ensures result.account == account
+  example
+    picked account, on: teller
+    then result.tone == quiet
+  does
+    teller with account: account, message: "Deposit or withdraw below.", tone: quiet

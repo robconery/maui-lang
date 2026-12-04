@@ -7,6 +7,8 @@ module Account
   port Ledger
     query find id
       returns Account or none
+    query all
+      returns List of Account up to 100
     command save account
 
 query lookup id
@@ -14,6 +16,13 @@ query lookup id
   reads Ledger
   does
     Ledger.find id
+
+query everyone
+  returns List of Account up to 100
+  reads Ledger
+  ensures count of result <= 100
+  does
+    Ledger.all
 
 command create account
   reads Ledger

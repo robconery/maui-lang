@@ -70,8 +70,11 @@ const REQUIRED: &[&str] = &[
 /// Worst-case storage reads and writes of one call, including every call it makes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Io {
+    /// Storage queries.
     pub reads: u64,
     pub writes: u64,
+    /// Rows those queries can read: one for `find`, the list's maximum for `all`.
+    pub rows: u64,
 }
 
 impl Io {
@@ -79,18 +82,21 @@ impl Io {
         Io {
             reads: self.reads + o.reads,
             writes: self.writes + o.writes,
+            rows: self.rows + o.rows,
         }
     }
     fn max(self, o: Io) -> Io {
         Io {
             reads: self.reads.max(o.reads),
             writes: self.writes.max(o.writes),
+            rows: self.rows.max(o.rows),
         }
     }
     fn times(self, n: u64) -> Io {
         Io {
             reads: self.reads * n,
             writes: self.writes * n,
+            rows: self.rows * n,
         }
     }
 }
@@ -132,9 +138,11 @@ pub fn loaders(p: &Program, op: OpId) -> Vec<(usize, PortOpId)> {
 
 /// Worst-case storage calls of one request: the call itself, plus loading its record parameters.
 pub fn request_io(p: &Program, op: OpId) -> Io {
+    let n = loaders(p, op).len() as u64;
     let load = Io {
-        reads: loaders(p, op).len() as u64,
+        reads: n,
         writes: 0,
+        rows: n,
     };
     io(p, op).add(load)
 }
@@ -164,8 +172,19 @@ fn expr_io(p: &Program, e: &TExpr) -> Io {
         K::Port(pid, args) => {
             let own = match (&p.port_ops[*pid].port_kind, p.port_ops[*pid].kind) {
                 (PortKind::Clock, _) => Io::default(),
-                (PortKind::Storage, OpKind::Query) => Io { reads: 1, writes: 0 },
-                (PortKind::Storage, OpKind::Command) => Io { reads: 0, writes: 1 },
+                (PortKind::Storage, OpKind::Query) => Io {
+                    reads: 1,
+                    writes: 0,
+                    rows: match &p.port_ops[*pid].returns {
+                        Some(t @ Ty::List(..)) => list_max(t),
+                        _ => 1,
+                    },
+                },
+                (PortKind::Storage, OpKind::Command) => Io {
+                    reads: 0,
+                    writes: 1,
+                    rows: 0,
+                },
             };
             args.iter().fold(own, |a, x| a.add(sub(x)))
         }
@@ -390,8 +409,8 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
             cap = w_day / o.io.writes;
             why = "Writes";
         }
-        if o.io.reads > 0 && r_day / o.io.reads < cap {
-            cap = r_day / o.io.reads;
+        if o.io.rows > 0 && r_day / o.io.rows < cap {
+            cap = r_day / o.io.rows;
             why = "Reads";
         }
         if o.io.writes > 0 && why == "Requests" {
@@ -437,7 +456,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
         for (label, total, limit, unit) in [
             ("Requests", sum(&|_| 1), req_day, "requests"),
             ("Writes", sum(&|o| o.io.writes), w_day, "rows written"),
-            ("Reads", sum(&|o| o.io.reads), r_day, "rows read"),
+            ("Reads", sum(&|o| o.io.rows), r_day, "rows read"),
         ] {
             if total == 0 {
                 continue;
@@ -554,7 +573,12 @@ pub fn input_bytes(p: &Program, t: &Ty) -> u64 {
 
 pub fn io_text(io: Io) -> String {
     let plural = |n: u64, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
-    format!("{}, {}", plural(io.writes, "write"), plural(io.reads, "read"))
+    let rows = if io.rows > io.reads {
+        format!(", up to {} rows", io.rows)
+    } else {
+        String::new()
+    };
+    format!("{}, {}{rows}", plural(io.writes, "write"), plural(io.reads, "read"))
 }
 
 pub fn cpu_text(b: &OpBudget) -> String {

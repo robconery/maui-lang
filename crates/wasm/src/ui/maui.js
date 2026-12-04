@@ -27,6 +27,11 @@
 //                                                after the call, the presenter gets the answer
 //                                                (or the `because` reason) and the state
 //   <button data-maui-event="teller/start">      runs a presenter query with just the state
+//   <template data-maui-each="accounts">         one copy per item of a list in the state; inside,
+//                                                paths read the item, and data-maui-event hands
+//                                                the item to the presenter
+//   <form data-maui="account/everyone" data-maui-auto ...>
+//                                                sent when the page opens and after every change
 //
 // Presenter queries run in this tab, in the same compiled WebAssembly the Worker runs, so a
 // screen change never waits on the network. `maui check` runs their examples in Wasmtime.
@@ -182,30 +187,65 @@ function truthy(v) {
   return !(v === null || v === undefined || v === false || v === "" || (Array.isArray(v) && v.length === 0));
 }
 
-function show() {
-  const root = document.querySelector("[data-maui-presenter]");
-  if (root) root.dataset.mauiScreen = JSON.stringify(screen);
-  for (const el of document.querySelectorAll("[data-maui-text]")) {
-    const v = at(el.dataset.mauiText);
+// Fills the bindings under `root` from `value`, leaving list items to their own pass.
+function bind(root, value, own) {
+  const get = (path) => {
+    let v = value;
+    for (const k of path.split(".")) v = v === null || v === undefined ? undefined : v[k];
+    return v;
+  };
+  const all = (sel) => {
+    const found = [...root.querySelectorAll(sel)];
+    if (own && root.matches(sel)) found.unshift(root);
+    return found.filter((el) => (el.closest("[data-maui-item]") || null) === own);
+  };
+  for (const el of all("[data-maui-text]")) {
+    const v = get(el.dataset.mauiText);
     el.textContent = v === null || v === undefined ? "" : String(v);
   }
-  for (const el of document.querySelectorAll("[data-maui-show]")) {
+  for (const el of all("[data-maui-show]")) {
     let rule = el.dataset.mauiShow;
     const not = rule.startsWith("!");
     if (not) rule = rule.slice(1);
     const [path, want] = rule.split(":");
-    const v = at(path);
+    const v = get(path);
     const on = want === undefined ? truthy(v) : String(v) === want;
     el.hidden = not ? on : !on;
   }
-  for (const el of document.querySelectorAll("[data-maui-mark]")) {
+  for (const el of all("[data-maui-mark]")) {
     const path = el.dataset.mauiMark;
-    el.setAttribute("data-" + path.split(".").pop(), String(at(path) ?? "none"));
+    el.setAttribute("data-" + path.split(".").pop(), String(get(path) ?? "none"));
   }
-  for (const el of document.querySelectorAll("[data-maui-value]")) {
-    const v = at(el.dataset.mauiValue);
+  for (const el of all("[data-maui-value]")) {
+    const v = get(el.dataset.mauiValue);
     if (el.type === "checkbox") el.checked = v === true;
     else el.value = v === null || v === undefined ? "" : String(v);
+  }
+}
+
+function show() {
+  const root = document.querySelector("[data-maui-presenter]");
+  if (root) root.dataset.mauiScreen = JSON.stringify(screen);
+  bind(document, screen, null);
+  for (const tpl of document.querySelectorAll("template[data-maui-each]")) {
+    const items = at(tpl.dataset.mauiEach) || [];
+    for (const old of tpl.parentNode.querySelectorAll(`[data-maui-item="${tpl.dataset.mauiEach}"]`)) old.remove();
+    for (const item of items) {
+      const frag = tpl.content.cloneNode(true);
+      for (const el of frag.children) {
+        el.setAttribute("data-maui-item", tpl.dataset.mauiEach);
+        bind(el, item, el);
+        for (const ev of [el, ...el.querySelectorAll("[data-maui-event]")]) {
+          if (!ev.dataset || !ev.dataset.mauiEvent) continue;
+          ev.addEventListener("click", (e) => {
+            e.preventDefault();
+            present(ev.dataset.mauiEvent, item).catch((err) => console.error(err));
+          });
+          ev.dataset.mauiWired = "true";
+        }
+      }
+      tpl.before(frag);
+    }
   }
   document.dispatchEvent(new CustomEvent("maui:screen", { detail: screen }));
 }
@@ -251,6 +291,12 @@ async function submit(form, event) {
     }
   }
   form.dispatchEvent(new CustomEvent("maui:done", { bubbles: true, detail: { op, ...answer, screen } }));
+  // A change may have touched what the page lists, so the automatic forms run again.
+  if (state === "ok" && body.ok === true && !("mauiAuto" in form.dataset)) refresh();
+}
+
+function refresh() {
+  for (const f of document.querySelectorAll("form[data-maui][data-maui-auto]")) f.requestSubmit();
 }
 
 function wire(root = document) {
@@ -261,11 +307,13 @@ function wire(root = document) {
     form.addEventListener("submit", (e) => submit(form, e));
   }
   for (const el of root.querySelectorAll("[data-maui-event]")) {
-    if (el.dataset.mauiWired) continue;
+    if (el.dataset.mauiWired || el.closest("[data-maui-item]")) continue;
     el.dataset.mauiWired = "true";
     el.addEventListener("click", (e) => {
       e.preventDefault();
-      present(el.dataset.mauiEvent).catch((err) => console.error(err));
+      // Back to the first screen: what the page lists is loaded again, as when it opened.
+      const op = el.dataset.mauiEvent;
+      present(op).then(() => op.endsWith("/start") && refresh(), (err) => console.error(err));
     });
   }
 }
@@ -273,4 +321,5 @@ function wire(root = document) {
 window.Maui = { call, collect, wire, present, get screen() { return screen; } };
 wire();
 const presenter = document.querySelector("[data-maui-presenter]");
-if (presenter) present(presenter.dataset.mauiPresenter.toLowerCase() + "/start").catch((err) => console.error(err));
+if (presenter) present(presenter.dataset.mauiPresenter.toLowerCase() + "/start").then(refresh, (err) => console.error(err));
+else refresh();

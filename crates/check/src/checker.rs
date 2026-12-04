@@ -654,6 +654,9 @@ impl Ck {
                                     _ => false,
                                 },
                                 (OpKind::Command, "save") => matches!(params.as_slice(), [(_, Ty::Record(_))]),
+                                (OpKind::Query, "all") => {
+                                    params.is_empty() && matches!(&returns, Some(Ty::List(t, _)) if matches!(t.as_ref(), Ty::Record(_)))
+                                }
                                 _ => false,
                             };
                             if !shape {
@@ -661,7 +664,7 @@ impl Ck {
                                     m,
                                     op.name.span,
                                     format!("storage port {} can't provide `{}` in v0", pd.name.text, op.name.text),
-                                    "storage ports offer `query find field` returning `Type or none`, and `command save value`",
+                                    "storage ports offer `query find field` returning `Type or none`, `query all` returning `List of Type up to N`, and `command save value`",
                                 );
                                 continue;
                             }

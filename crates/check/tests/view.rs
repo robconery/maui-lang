@@ -24,6 +24,17 @@ fn diags(html: &str) -> Vec<syntax::Diag> {
     check::view::check_page(&program(), &Source::new("pages/index.html", html))
 }
 
+/// Replaces `from` once in the demo page and expects this error first. Later errors may follow
+/// from it, as when a list that isn't one leaves its items without a type.
+fn first(from: &str, to: &str, msg: &str, fix: &str) {
+    let html = page();
+    assert!(html.contains(from), "the demo page lost `{from}`");
+    let d = diags(&html.replacen(from, to, 1));
+    assert!(!d.is_empty());
+    assert_eq!(d[0].msg, msg);
+    assert_eq!(d[0].fix, fix);
+}
+
 /// Replaces `from` once in the demo page and expects exactly one error with this message and fix.
 fn broken(from: &str, to: &str, msg: &str, fix: &str) {
     let html = page();
@@ -120,7 +131,7 @@ fn a_handler_outside_the_presenter() {
         r#"data-maui-then="teller/found""#,
         r#"data-maui-then="account/lookup""#,
         "data-maui-then names `account/lookup`, which isn't a query of the presenter Teller",
-        r#"use one of: teller/start, teller/found, teller/saved, teller/refused"#,
+        r#"use one of: teller/start, teller/found, teller/saved, teller/refused, teller/listed, teller/picked"#,
     );
 }
 
@@ -130,7 +141,7 @@ fn an_event_that_needs_a_value() {
         r#"data-maui-event="teller/start""#,
         r#"data-maui-event="teller/refused""#,
         "teller/refused takes a value besides the screen, and a button has none to give",
-        "make it take only the screen",
+        "make it take only the screen, or put the button in a `<template data-maui-each>`",
     );
 }
 
@@ -361,4 +372,44 @@ fn an_input_for_a_field_that_does_not_exist() {
 fn disabled_inputs_and_textarea_text_are_not_read() {
     let html = r#"<form data-maui="account/lookup"><input name="id"><input name="nope" disabled><textarea><form data-maui="x/y"></textarea></form>"#;
     assert!(diags(html).is_empty(), "{:#?}", diags(html));
+}
+
+#[test]
+fn each_goes_on_a_template() {
+    first(
+        r#"<template data-maui-each="accounts">"#,
+        r#"<div data-maui-each="accounts">"#,
+        "data-maui-each is on a <div>, and it goes on a <template>",
+        r#"write `<template data-maui-each="accounts">` around one copy of an item"#,
+    );
+}
+
+#[test]
+fn each_needs_a_list() {
+    first(
+        r#"<template data-maui-each="accounts">"#,
+        r#"<template data-maui-each="message">"#,
+        "data-maui-each needs a list, and `message` is Text",
+        "point it at a field that is a `List of ...`",
+    );
+}
+
+#[test]
+fn paths_inside_a_list_read_the_item() {
+    broken(
+        r#"<strong data-maui-text="id"></strong>"#,
+        r#"<strong data-maui-text="idd"></strong>"#,
+        "data-maui-text reads `idd`, and Account has no field `idd`",
+        "did you mean `id`?",
+    );
+}
+
+#[test]
+fn an_item_event_takes_the_item() {
+    broken(
+        r#"data-maui-event="teller/picked""#,
+        r#"data-maui-event="teller/refused""#,
+        "this list's items are Account, and teller/refused takes `reason` as Text",
+        "make `reason` an Account in teller/refused",
+    );
 }

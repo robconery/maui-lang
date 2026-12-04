@@ -142,6 +142,8 @@ struct Ctx<'a> {
     p: &'a Program,
     src: &'a Source,
     diags: Vec<Diag>,
+    /// Inside `<template data-maui-each>`: the list's item type, which paths read instead of the screen.
+    item: Option<TypeId>,
     /// The presenter module and its screen type, once the page names one.
     presenter: Option<(ModId, TypeId)>,
 }
@@ -233,7 +235,7 @@ impl Ctx<'_> {
     /// A path into the screen, such as `account.balance`. Returns the type at the end.
     fn screen_path(&mut self, span: Span, attr: &str, path: &str) -> Option<Ty> {
         let (_, screen) = self.presenter?;
-        let mut t = Ty::Record(screen);
+        let mut t = Ty::Record(self.item.unwrap_or(screen));
         let mut walked = Vec::new();
         for part in path.split('.') {
             let inner = match &t {
@@ -279,6 +281,7 @@ pub fn check_page(p: &Program, src: &Source) -> Vec<Diag> {
         p,
         src,
         diags: Vec::new(),
+        item: None,
         presenter: None,
     };
     let all = tags(&src.text);
@@ -330,6 +333,9 @@ pub fn check_page(p: &Program, src: &Source) -> Vec<Diag> {
     // The form being read, with the inputs seen so far.
     let mut form: Option<(OpId, Span, Vec<String>)> = None;
     for t in &all {
+        if t.closing && t.name == "template" {
+            cx.item = None;
+        }
         if t.closing {
             if t.name == "form" {
                 if let Some((id, span, names)) = form.take() {
@@ -405,14 +411,65 @@ pub fn check_page(p: &Program, src: &Source) -> Vec<Diag> {
                 ),
             }
         }
-        if let Some((h, span)) = t.get("data-maui-event") {
-            if let Some((hid, Some(_))) = cx.handler(span, "data-maui-event", h) {
-                let _ = hid;
+        if let Some((path, span)) = t.get("data-maui-each") {
+            if t.name != "template" {
                 cx.err(
                     span,
-                    format!("{h} takes a value besides the screen, and a button has none to give"),
-                    "make it take only the screen".into(),
+                    format!("data-maui-each is on a <{}>, and it goes on a <template>", t.name),
+                    format!("write `<template data-maui-each=\"{path}\">` around one copy of an item"),
                 );
+            } else if cx.presenter.is_none() {
+                cx.err(
+                    span,
+                    "data-maui-each reads the screen, and this page has no presenter".into(),
+                    "add `data-maui-presenter=\"module\"` to the <body>".into(),
+                );
+            } else if let Some(ty) = cx.screen_path(span, "data-maui-each", path) {
+                let inner = match ty {
+                    Ty::Opt(x) => *x,
+                    x => x,
+                };
+                match inner {
+                    Ty::List(item, _) => match *item {
+                        Ty::Record(rid) => cx.item = Some(rid),
+                        other => cx.err(
+                            span,
+                            format!("`{path}` is a list of {}, and items need fields to show", show_ty(p, &other)),
+                            "make it a list of a type with fields".into(),
+                        ),
+                    },
+                    other => cx.err(
+                        span,
+                        format!("data-maui-each needs a list, and `{path}` is {}", show_ty(p, &other)),
+                        "point it at a field that is a `List of ...`".into(),
+                    ),
+                }
+            }
+        }
+        if let Some((h, span)) = t.get("data-maui-event") {
+            let item = cx.item;
+            match (cx.handler(span, "data-maui-event", h), item) {
+                (Some((hid, Some(i))), Some(rid)) => {
+                    let prm = &p.ops[hid].params[i];
+                    if prm.ty != Ty::Record(rid) {
+                        cx.err(
+                            span,
+                            format!(
+                                "this list's items are {}, and {h} takes `{}` as {}",
+                                p.types[rid].name,
+                                prm.name,
+                                show_ty(p, &prm.ty)
+                            ),
+                            format!("make `{}` a {} in {h}", prm.name, p.types[rid].name),
+                        );
+                    }
+                }
+                (Some((_, Some(_))), None) => cx.err(
+                    span,
+                    format!("{h} takes a value besides the screen, and a button has none to give"),
+                    "make it take only the screen, or put the button in a `<template data-maui-each>`".into(),
+                ),
+                _ => {}
             }
         }
         for attr in ["data-maui-text", "data-maui-value", "data-maui-mark"] {

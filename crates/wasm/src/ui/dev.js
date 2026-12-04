@@ -18,6 +18,11 @@ function statement(sql, args = []) {
       const v = localStorage.getItem(PREFIX + table(sql) + ":" + args[0]);
       return v === null ? null : { value: v };
     },
+    async all() {
+      const pre = PREFIX + table(sql) + ":";
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith(pre)).sort().slice(0, args[0]);
+      return { results: keys.map((k) => ({ value: localStorage.getItem(k) })) };
+    },
     async run() {
       if (sql.startsWith("INSERT")) localStorage.setItem(PREFIX + table(sql) + ":" + args[0], args[1]);
       return { success: true };

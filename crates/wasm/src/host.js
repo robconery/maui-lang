@@ -198,6 +198,19 @@ export function createHost(wasmModule, schema, assets = {}) {
             writes.push({ table: p.table, key: p.key, value: codec.decode(p.params[0], args[0]) });
             return;
           }
+          if (p.name === "all") {
+            const k = `${p.table}\u0000*`;
+            if (!fetched.has(k)) throw new Missing(p, null);
+            // Rows saved earlier in this call replace their stored copies.
+            const rows = [...fetched.get(k)];
+            for (const w of writes) {
+              if (w.table !== p.table) continue;
+              const at = rows.findIndex((r) => r[w.key] === w.value[w.key]);
+              if (at >= 0) rows[at] = w.value;
+              else if (rows.length < p.returns.max) rows.push(w.value);
+            }
+            return codec.encode(p.returns, rows, p.table);
+          }
           const key = codec.decode(p.params[0], args[0]);
           for (let i = writes.length - 1; i >= 0; i--) {
             const w = writes[i];
@@ -220,6 +233,11 @@ export function createHost(wasmModule, schema, assets = {}) {
         out = inst.exports[op.export](...args);
       } catch (e) {
         if (e instanceof Missing) {
+          if (e.port.name === "all") {
+            const { results } = await env.DB.prepare(`SELECT value FROM "${e.port.table}" ORDER BY key LIMIT ?`).bind(e.port.returns.max).all();
+            fetched.set(`${e.port.table}\u0000*`, results.map((r) => JSON.parse(r.value)));
+            continue;
+          }
           const row = await env.DB.prepare(`SELECT value FROM "${e.port.table}" WHERE key = ?`).bind(String(e.key)).first();
           fetched.set(`${e.port.table}\u0000${JSON.stringify(e.key)}`, row ? JSON.parse(row.value) : null);
           continue;

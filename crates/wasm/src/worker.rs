@@ -193,9 +193,10 @@ fn schema(p: &Program) -> String {
             };
             let key = po.key_field.map(|(rid, f)| q(&p.fields(rid)[f].0)).unwrap_or("null".into());
             format!(
-                r#"{{"import":{},"table":{},"kind":{},"op":{},"params":[{}],"returns":{},"key":{}}}"#,
+                r#"{{"import":{},"table":{},"name":{},"kind":{},"op":{},"params":[{}],"returns":{},"key":{}}}"#,
                 q(&po.import_name(&p.mods)),
                 q(&po.port),
+                q(&po.name),
                 q(kind),
                 q(if po.kind == OpKind::Query { "query" } else { "command" }),
                 po.params.iter().map(|(_, t)| ty(p, t)).collect::<Vec<_>>().join(","),

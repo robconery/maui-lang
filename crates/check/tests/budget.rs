@@ -242,3 +242,41 @@ fn render_groups_operations_that_share_a_cap() {
     assert!(shown.contains("fix: declare `expects N a day` on each"), "{shown}");
     assert!(!shown.contains("Counter.add caps at"), "{shown}");
 }
+
+#[test]
+fn listing_every_row_counts_the_rows_it_can_read() {
+    let text = "module Counter
+  owns Counter
+    id     Id
+    count  Int
+  port Counters
+    query all
+      returns List of Counter up to 1000
+    command save counter
+
+query everyone
+  returns List of Counter up to 1000
+  reads Counters
+  does
+    Counters.all
+";
+    let c = check::check_sources(vec![Source::new("counter.mz", text)]);
+    assert!(!c.has_errors(), "{:#?}", c.diags);
+    let p = &c.program;
+    let io = budget::request_io(p, 0);
+    assert_eq!((io.reads, io.rows), (1, 1000));
+    assert_eq!(budget::io_text(io), "0 writes, 1 read, up to 1000 rows");
+    let lim = Limits::parse("test.limits", LIMITS).unwrap();
+    let r = budget::report(
+        p,
+        &lim,
+        &Measured {
+            fuel: HashMap::new(),
+            memory_bytes: 0,
+            worker_bytes: 0,
+        },
+    );
+    let text = budget::render(p, &r);
+    // 5,000,000 rows a day, 1,000 rows a call.
+    assert!(text.contains("Counter.everyone caps at 5,000 calls a day"), "{text}");
+}
