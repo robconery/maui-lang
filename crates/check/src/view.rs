@@ -275,6 +275,13 @@ impl Ctx<'_> {
     }
 }
 
+/// The presenter module a page names, if it names one that exists.
+pub fn presenter(p: &Program, src: &Source) -> Option<ModId> {
+    let all = tags(&src.text);
+    let (name, _) = all.iter().find_map(|t| t.get("data-maui-presenter"))?;
+    p.mods.iter().position(|m| m.name.eq_ignore_ascii_case(name))
+}
+
 /// Checks one page. `pages` errors are ordinary diagnostics: they point at the HTML line.
 pub fn check_page(p: &Program, src: &Source) -> Vec<Diag> {
     let mut cx = Ctx {

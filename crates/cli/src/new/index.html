@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__Name__</title>
+<link rel="stylesheet" href="/maui.css">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/maui.js"></script>
+</head>
+<!-- The view: it shows the Screen presenter's state and names events. The rules are in
+     __mod__.mz and the screen changes are in screen.mz. Every operation also has a form at /_maui/. -->
+<body data-maui-presenter="screen">
+<main class="app">
+  <h1>__Name__</h1>
+  <p class="note" data-maui-text="message" data-maui-mark="tone" role="status"></p>
+
+  <section class="card" data-maui-show="!picked">
+    <form data-maui="__mod__/everyone" data-maui-then="screen/listed" data-maui-auto hidden></form>
+    <ul class="list" data-maui-show="all">
+      <template data-maui-each="all">
+        <li><button type="button" class="row" data-maui-event="screen/picked">
+          <span data-maui-text="id"></span><strong data-maui-text="count"></strong>
+        </button></li>
+      </template>
+    </ul>
+    <form data-maui="__mod__/start" data-maui-then="screen/saved" data-maui-else="screen/refused">
+      <label>Name <input name="__mod__.id" required autocomplete="off"></label>
+      <input type="hidden" name="__mod__.count" value="0" data-maui-type="int">
+      <button>Start one</button>
+    </form>
+  </section>
+
+  <section class="card" data-maui-show="picked">
+    <p class="big"><span data-maui-text="picked.id"></span> <strong data-maui-text="picked.count"></strong></p>
+    <form data-maui="__mod__/add" data-maui-then="screen/saved" data-maui-else="screen/refused">
+      <input type="hidden" name="__mod__.id" data-maui-value="picked.id">
+      <label>Add <input name="amount" type="number" step="1" value="1" required></label>
+      <button>Add</button>
+    </form>
+    <button type="button" class="quiet" data-maui-event="screen/start">Back to the list</button>
+  </section>
+</main>
+</body>
+</html>

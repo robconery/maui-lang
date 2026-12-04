@@ -14,6 +14,10 @@ const REFERENCE: &str = include_str!("../../../docs/REFERENCE.md");
 const DEFAULT_LIMITS: &str = include_str!("../../../targets/cloudflare-free.limits");
 const LIMITS_FILE: &str = "targets/cloudflare-free.limits";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const NEW_MODULE: &str = include_str!("new/module.mz");
+const NEW_SCREEN: &str = include_str!("new/screen.mz");
+const NEW_PAGE: &str = include_str!("new/index.html");
+const NEW_CSS: &str = include_str!("new/app.css");
 
 const USAGE: &str = "  ▲   ▲
  ( ^ᴥ^ )   maui: a language for agents, read by people
@@ -275,8 +279,10 @@ fn full_check(project: &Project) -> Result<Run, String> {
         reports.insert(op, rep);
     }
     cache.save();
+    let mut browser = Vec::new();
     for page in page_sources(&project.root) {
         runtime_diags.extend(check::view::check_page(p, &page));
+        browser.extend(check::view::presenter(p, &page));
     }
     let lim = limits(&project.root)?;
     let worker = wasm::worker::build(p, "app", None, &read_pages(&project.root));
@@ -289,6 +295,7 @@ fn full_check(project: &Project) -> Result<Run, String> {
             fuel,
             memory_bytes,
             worker_bytes,
+            browser,
         },
     );
     Ok(Run {
@@ -943,45 +950,27 @@ fn cmd_new(name: &str) -> Result<bool, String> {
         return Err(format!("{name} already exists\n  fix: pick a new name, or remove the folder"));
     }
     let module = check::checker::snake_to_pascal(&snake);
+    if module == "Screen" || module == "Money" {
+        return Err(format!(
+            "`{name}` is taken by the template\n  fix: pick another name, as in `maui new counter`"
+        ));
+    }
     let port = format!("{module}s");
-    let text = format!(
-        "module {module}
-  owns {module}
-    id     Id
-    count  Int
-  port {port}
-    query find id
-      returns {module} or none
-    command save {snake}
-
-query lookup id
-  returns {module} or none
-  reads {port}
-  expects 1000 a day
-  does
-    {port}.find id
-
-command add amount is Int, to: {snake}
-  writes {port}
-  expects 1000 a day
-  requires amount > 0
-  ensures  {snake}.count == before.count + amount
-  example
-    given {snake}.count == 1
-    add 2, to: {snake}
-    then {snake}.count == 3
-  example nothing to add
-    add 0, to: {snake}
-    then rejected
-  does
-    {port}.save {snake} with count: {snake}.count + amount
-"
-    );
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(format!("{snake}.mz")), text).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(".gitignore"), ".maui/\n").map_err(|e| e.to_string())?;
+    let fill = |t: &str| {
+        t.replace("__Mod__", &module)
+            .replace("__mod__", &snake)
+            .replace("__Port__", &port)
+            .replace("__Name__", name)
+    };
+    let w = |f: &Path, text: String| std::fs::write(f, text).map_err(|e| format!("can't write {}: {e}", f.display()));
+    std::fs::create_dir_all(dir.join("pages")).map_err(|e| e.to_string())?;
+    w(&dir.join(format!("{snake}.mz")), fill(NEW_MODULE))?;
+    w(&dir.join("screen.mz"), fill(NEW_SCREEN))?;
+    w(&dir.join("pages/index.html"), fill(NEW_PAGE))?;
+    w(&dir.join("pages/app.css"), NEW_CSS.to_string())?;
+    w(&dir.join(".gitignore"), ".maui/\n".to_string())?;
     println!(
-        "created {name}/{snake}.mz: one module, two examples, all passing\n\nnext:\n  cd {name}\n  maui check     see the margin marks and the free plan budget\n  maui deploy    put it on Cloudflare Workers"
+        "created {name}/: a web app with a page, a presenter and passing examples\n  {snake}.mz         the rules: what can be stored and when the app says no\n  screen.mz          the presenter: what the page shows after each step\n  pages/index.html   the view: plain HTML that shows the screen\n\nnext:\n  cd {name}\n  maui dev       open it in your browser, no account needed\n  maui check     see the margin marks and the free plan budget\n  maui deploy    put it on Cloudflare Workers, free"
     );
     Ok(true)
 }

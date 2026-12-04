@@ -136,10 +136,11 @@ That downloads one prebuilt binary for your machine from [GitHub Releases](https
 
 ```bash
 maui new hello
-maui check hello
+cd hello
+maui dev
 ```
 
-That's Maui saying hi: a project with one module and passing examples, checked and ready to deploy. `maui check` and `maui dev` need nothing else installed. `maui deploy` talks to Cloudflare's API with the `curl` your system already has. No Node, no npm.
+That's Maui saying hi: a small web app with a page, a presenter and passing examples, open in your browser at http://127.0.0.1:8787. `maui check` shows the margin marks and the free plan budget, and `maui deploy` puts it on Cloudflare. Pages are plain HTML; see [docs/UI.md](docs/UI.md). `maui check` and `maui dev` need nothing else installed. `maui deploy` talks to Cloudflare's API with the `curl` your system already has. No Node, no npm.
 
 ### Building from source
 

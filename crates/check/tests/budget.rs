@@ -64,6 +64,7 @@ fn measured(fuel: u64, ops: usize) -> Measured {
         fuel: (0..ops).map(|op| (op, fuel)).collect::<HashMap<_, _>>(),
         memory_bytes: 64 * 1024,
         worker_bytes: 20 * 1024,
+        browser: vec![],
     }
 }
 
@@ -274,6 +275,7 @@ query everyone
             fuel: HashMap::new(),
             memory_bytes: 0,
             worker_bytes: 0,
+            browser: vec![],
         },
     );
     let text = budget::render(p, &r);

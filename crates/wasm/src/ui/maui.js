@@ -158,8 +158,16 @@ function opInfo(schema, op) {
 }
 
 // Runs a presenter query: the screen goes to the parameter of the screen's type, the answer
-// to the other one. The result is the new screen.
-export async function present(op, answer) {
+// to the other one. The result is the new screen. Queries run one at a time, in order, so
+// each one sees the screen the one before it made.
+let queue = Promise.resolve();
+export function present(op, answer) {
+  const next = queue.then(() => step(op, answer));
+  queue = next.catch(() => {});
+  return next;
+}
+
+async function step(op, answer) {
   const { host, schema } = await localHost();
   const info = opInfo(schema, op);
   if (!info) throw new Error(`no presenter query ${op}`);

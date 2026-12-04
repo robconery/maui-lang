@@ -1,0 +1,54 @@
+module Screen
+  owns Screen
+    picked   __Mod__ or none
+    all      List of __Mod__ up to 100 or none
+    message  Text
+    tone     quiet | good | bad
+  uses __Mod__
+  note The presenter for pages/index.html: each query takes what happened and the screen, and returns the next screen.
+
+query start
+  returns Screen
+  ensures result.picked == none
+  example
+    start
+    then result.tone == quiet
+  does
+    Screen with picked: none, all: none, message: "Start one, or pick one from the list.", tone: quiet
+
+query listed rows is List of __Mod__ up to 100, on: screen
+  returns Screen
+  ensures result.all == rows
+  example
+    given count of rows == 0
+    listed rows, on: screen
+    then result.message == screen.message
+  does
+    screen with all: rows
+
+query picked __mod__, on: screen
+  returns Screen
+  ensures result.picked == __mod__
+  example
+    picked __mod__, on: screen
+    then result.tone == quiet
+  does
+    screen with picked: __mod__, message: "Add to it below.", tone: quiet
+
+query saved __mod__, on: screen
+  returns Screen
+  ensures result.picked == __mod__
+  example
+    saved __mod__, on: screen
+    then result.tone == good
+  does
+    screen with picked: __mod__, message: "Saved.", tone: good
+
+query refused reason is Text, on: screen
+  returns Screen
+  ensures result.message == reason
+  example
+    refused "add at least 1", on: screen
+    then result.tone == bad
+  does
+    screen with message: reason, tone: bad

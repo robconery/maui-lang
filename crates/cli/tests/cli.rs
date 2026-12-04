@@ -91,7 +91,13 @@ fn new_project_passes_check() {
     let dir = scratch("new");
     let (ok, out) = maui(&dir, &["new", "counter"]);
     assert!(ok, "{out}");
+    assert!(out.contains("maui dev       open it in your browser"), "{out}");
+    // A new project is a web app: rules, a presenter and a page, all checked.
+    for f in ["counter.mz", "screen.mz", "pages/index.html", "pages/app.css"] {
+        assert!(dir.join("counter").join(f).exists(), "{f}");
+    }
     let (ok, out) = maui(&dir.join("counter"), &["check"]);
+    assert!(out.contains("pages/index.html        ✓ checked against the operations"), "{out}");
     assert!(ok, "a new project must pass check:\n{out}");
     assert!(!out.contains("warning:"), "{out}");
     assert!(
@@ -104,6 +110,12 @@ fn new_project_passes_check() {
     let (ok, out) = maui(&dir, &["new", "9lives"]);
     assert!(!ok);
     assert!(out.contains("fix: start the name with a letter"), "{out}");
+    let (ok, out) = maui(&dir, &["new", "screen"]);
+    assert!(!ok);
+    assert!(
+        out.contains("`screen` is taken by the template") && out.contains("fix: pick another name"),
+        "{out}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

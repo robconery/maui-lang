@@ -1,0 +1,52 @@
+module __Mod__
+  owns __Mod__
+    id     Id
+    count  Int
+  port __Port__
+    query find id
+      returns __Mod__ or none
+    query all
+      returns List of __Mod__ up to 100
+    command save __mod__
+
+query everyone
+  returns List of __Mod__ up to 100
+  reads __Port__
+  expects 1000 a day
+  ensures count of result <= 100
+  does
+    __Port__.all
+
+command start __mod__
+  reads __Port__
+  writes __Port__
+  expects 100 a day
+  requires __Port__.find __mod__.id == none because "that name is taken"
+  requires __mod__.count == 0 because "a new one starts at zero"
+  ensures  __Port__.find __mod__.id == __mod__
+  example
+    given __Port__.find __mod__.id == none
+    given __mod__.count == 0
+    start __mod__
+    then __Port__.find __mod__.id == __mod__
+  example taken
+    given __Port__.find __mod__.id == __mod__
+    start __mod__
+    then rejected because "that name is taken"
+  does
+    __Port__.save __mod__
+
+command add amount is Int, to: __mod__
+  writes __Port__
+  expects 1000 a day
+  requires amount > 0 because "add at least 1"
+  ensures  __mod__.count == before.count + amount
+  example
+    given __mod__.count == 1
+    add 2, to: __mod__
+    then __mod__.count == 3
+  example nothing to add
+    add 0, to: __mod__
+    then rejected because "add at least 1"
+  does
+    __Port__.save __mod__ with count: __mod__.count + amount

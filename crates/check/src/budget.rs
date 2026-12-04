@@ -258,6 +258,9 @@ pub struct Measured {
     pub fuel: HashMap<OpId, u64>,
     pub memory_bytes: u64,
     pub worker_bytes: u64,
+    /// Presenter modules: pages run their queries in the browser, so they never reach the
+    /// Worker, load nothing and use none of the daily limits.
+    pub browser: Vec<ModId>,
 }
 
 fn commas(n: u64) -> String {
@@ -280,7 +283,11 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     let per_ms = limits.get("wasm_instructions_per_ms").max(1);
     let ops: Vec<OpBudget> = (0..p.ops.len())
         .map(|op| {
-            let io = request_io(p, op);
+            let io = if m.browser.contains(&p.ops[op].module) {
+                io(p, op)
+            } else {
+                request_io(p, op)
+            };
             let fuel = m.fuel.get(&op).copied();
             // The Worker re-runs a call once per storage read it has to fetch, so CPU scales with reads.
             let cpu_us = fuel.map(|f| (f * (io.reads + 1) * 1000).div_ceil(per_ms));
@@ -356,6 +363,7 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
         fuel: HashMap::new(),
         memory_bytes: m.memory_bytes.max(worst_input),
         worker_bytes: m.worker_bytes,
+        browser: m.browser.clone(),
     };
     if m.memory_bytes > mem_limit {
         lines.push(line(
@@ -400,6 +408,9 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
     for o in &ops {
         let info = &p.ops[o.op];
         let full = info.export_name(&p.mods);
+        if m.browser.contains(&info.module) {
+            continue;
+        }
         if info.kind != OpKind::Command && o.io.reads == 0 && info.expects.is_none() {
             continue;
         }
