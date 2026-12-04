@@ -50,3 +50,4 @@ Built for 1.0 at Rob's request. SPEC.md is unchanged until he approves these.
 - **Add a check row:** "A deploy that changes the stored kind of a field | Error | v0". Rows already saved would stop reading.
 - **State the concurrency rule:** a command whose rows changed since it read them writes nothing and answers 409. The spec says writes are all-or-nothing but not what happens when two requests race.
 - **Name Postgres as a later storage target, through Hyperdrive,** so "Cloudflare only" still holds. Rob wants Postgres with relational and document storage for scaling.
+- **Add `Session` to the spec, beside Clock:** `Session.email` is the person signed in through Cloudflare Access, or `""`. Without it an app can't say "only the owner may withdraw", and the spec's sign-off and deploy rules assume people have identities.

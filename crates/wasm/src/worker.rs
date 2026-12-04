@@ -194,6 +194,7 @@ fn schema(p: &Program) -> String {
         .map(|po| {
             let kind = match po.port_kind {
                 PortKind::Clock => "clock",
+                PortKind::Session => "session",
                 PortKind::Storage => "storage",
             };
             let field = po.key_field.map(|(rid, f)| q(&p.fields(rid)[f].0)).unwrap_or("null".into());

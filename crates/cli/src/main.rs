@@ -652,7 +652,7 @@ fn cmd_deploy(path: &str) -> Result<bool, String> {
     };
     std::fs::write(&columns_file, check::sql::snapshot(p)).map_err(|e| e.to_string())?;
     println!("\nlive at {url}\nMaui is on the internet now, for free.\n");
-    println!("Anyone with the address can use it. To make people sign in, open the Worker in the\nCloudflare dashboard, Settings, Domains & Routes, and turn on Cloudflare Access. Then set\nPOLICY_AUD and TEAM_DOMAIN from that dialog as the Worker's variables, and the app checks\nevery request's sign-in too.\n");
+    println!("Anyone with the address can use it. To make people sign in, open the Worker in the\nCloudflare dashboard, Settings, Domains & Routes, and turn on Cloudflare Access. Then set\nPOLICY_AUD and TEAM_DOMAIN from that dialog as the Worker's variables, and the app checks\nevery request's sign-in too. Until then Session.email is \"\" for everyone.\n");
     if let Some(b) = &run.budget {
         print!("{}", budget::render(p, b));
     }

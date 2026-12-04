@@ -670,6 +670,14 @@ fn port_errors() {
         "write `query now`",
     );
     err1(
+        &base(
+            "    command save account\n",
+            "    command save account\n  port Session\n    query user\n      returns Text\n",
+        ),
+        "the Session port has one operation: `query email` returning Text",
+        "write `query email` with `returns Text` beneath it",
+    );
+    err1(
         &base("    query find id\n", "    query find email is Text\n"),
         "`find email` needs Account to have a field named email",
         "name the parameter after the Account field",

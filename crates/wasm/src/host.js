@@ -4,7 +4,10 @@
 //
 // POST /<module>/<operation> with a JSON object of arguments, keyed by parameter name.
 // GET /_maui/operations lists the operations. Any other GET is a page or a file from `assets`.
-export function createHost(wasmModule, schema, assets = {}) {
+// `dev` is only ever passed by `maui dev`: a store kept in the browser, and who to treat as
+// signed in. A deployed Worker calls createHost without it, so no setting on the Worker can
+// stand in for D1 or for a verified sign-in.
+export function createHost(wasmModule, schema, assets = {}, dev = null) {
 
   // D1 answers asynchronously and WebAssembly imports are synchronous. Domain code is total
   // and deterministic, so a call that needs a value not fetched yet stops, the value is
@@ -265,7 +268,7 @@ export function createHost(wasmModule, schema, assets = {}) {
     return REASONS[code] || "rejected";
   }
 
-  async function run(op, input, store) {
+  async function run(op, input, store, email) {
     // Rows fetched so far, by table, field and value. Every single row read is also a row
     // this request depends on: the commit checks each is unchanged before it writes.
     const fetched = new Map();
@@ -316,6 +319,7 @@ export function createHost(wasmModule, schema, assets = {}) {
       for (const p of schema.ports) {
         ports[p.import] = (...args) => {
           if (p.kind === "clock") return BigInt(now);
+          if (p.kind === "session") return codec.encode({ kind: "text" }, email, "Session.email");
           if (p.op === "command") {
             writes.push({ table: p.table, store: p.store, row: codec.decode(p.params[0], args[0]) });
             return;
@@ -403,25 +407,29 @@ export function createHost(wasmModule, schema, assets = {}) {
     return accessKeys;
   }
   const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+  // Who is signed in: null when the token fails, "" when the app has no sign-in, else the
+  // email in the verified token. Session.email is only ever this value, never a header.
   async function signedIn(request, env) {
-    if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return true;
+    if (dev) return dev.email;
+    if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return "";
     const token = request.headers.get("cf-access-jwt-assertion");
-    if (!token) return false;
+    if (!token) return null;
     const [h, p, sig] = token.split(".");
-    if (!h || !p || !sig) return false;
+    if (!h || !p || !sig) return null;
     try {
       const header = JSON.parse(dec.decode(b64(h)));
       const claims = JSON.parse(dec.decode(b64(p)));
       const team = String(env.TEAM_DOMAIN).replace(/^https?:\/\//, "").replace(/\/$/, "");
       let jwk = (await certs(team, false)).find((k) => k.kid === header.kid);
       if (!jwk) jwk = (await certs(team, true)).find((k) => k.kid === header.kid);
-      if (!jwk) return false;
+      if (!jwk) return null;
       const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
       const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64(sig), enc.encode(`${h}.${p}`));
       const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-      return ok && aud.includes(env.POLICY_AUD) && claims.exp * 1000 > Date.now();
+      if (!(ok && aud.includes(env.POLICY_AUD) && claims.exp * 1000 > Date.now())) return null;
+      return typeof claims.email === "string" ? claims.email : "";
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -444,7 +452,8 @@ export function createHost(wasmModule, schema, assets = {}) {
         const missing = env.POLICY_AUD ? "TEAM_DOMAIN" : "POLICY_AUD";
         return json(500, { error: `sign-in is half set up: ${missing} is missing`, fix: `set ${missing} on the Worker to the value the Cloudflare Access dialog shows, or remove both` });
       }
-      if (!(await signedIn(request, env))) {
+      const email = await signedIn(request, env);
+      if (email === null) {
         return json(403, { error: "this app needs you to sign in", fix: "open the app's address in a browser and sign in through Cloudflare Access" });
       }
       const url = new URL(request.url);
@@ -466,12 +475,12 @@ export function createHost(wasmModule, schema, assets = {}) {
       }
       if (input === null || typeof input !== "object" || Array.isArray(input)) return json(400, { error: "the body must be a JSON object", fix: "send {\"name\": value, ...}" });
       try {
-        const store = env.MAUI_DEV_STORE || (env.DB ? d1Store(env.DB) : null);
+        const store = dev ? dev.store : env.DB ? d1Store(env.DB) : null;
         if (!tablesReady && store) {
           await store.ensure();
           tablesReady = true;
         }
-        return await run(op, input, store);
+        return await run(op, input, store, email);
       } catch (e) {
         if (e instanceof BadInput) return json(400, { error: e.message, fix: e.fix });
         return json(500, { error: String(e) });

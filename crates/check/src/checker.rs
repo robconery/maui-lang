@@ -576,10 +576,10 @@ impl Ck {
                     );
                     continue;
                 }
-                let kind = if pd.name.text == "Clock" {
-                    PortKind::Clock
-                } else {
-                    PortKind::Storage
+                let kind = match pd.name.text.as_str() {
+                    "Clock" => PortKind::Clock,
+                    "Session" => PortKind::Session,
+                    _ => PortKind::Storage,
                 };
                 let mut info = PortInfo {
                     name: pd.name.text.clone(),
@@ -639,6 +639,17 @@ impl Ck {
                                     op.name.span,
                                     "the Clock port has one operation: `query now` returning Time",
                                     "write `query now` with `returns Time` beneath it",
+                                );
+                                continue;
+                            }
+                        }
+                        PortKind::Session => {
+                            if !(op.kind == OpKind::Query && op.name.text == "email" && params.is_empty() && returns == Some(Ty::Text)) {
+                                self.err(
+                                    m,
+                                    op.name.span,
+                                    "the Session port has one operation: `query email` returning Text",
+                                    "write `query email` with `returns Text` beneath it",
                                 );
                                 continue;
                             }

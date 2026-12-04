@@ -171,7 +171,7 @@ fn expr_io(p: &Program, e: &TExpr) -> Io {
     match &e.k {
         K::Port(pid, args) => {
             let own = match (&p.port_ops[*pid].port_kind, p.port_ops[*pid].kind) {
-                (PortKind::Clock, _) => Io::default(),
+                (PortKind::Clock | PortKind::Session, _) => Io::default(),
                 (PortKind::Storage, OpKind::Query) => Io {
                     reads: 1,
                     writes: 0,

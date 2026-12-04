@@ -69,6 +69,8 @@ pub enum PortKind {
     Storage,
     /// `Clock.now`, the request time.
     Clock,
+    /// `Session.email`, the signed-in person, or "" when nobody is.
+    Session,
 }
 
 #[derive(Debug, Clone)]

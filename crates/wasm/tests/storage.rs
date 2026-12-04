@@ -14,6 +14,9 @@ const MEMBER: &str = "module Member
     email   Text
     status  active | left
     visits  Int
+  port Session
+    query email
+      returns Text
   port Members
     query find id
       returns Member or none
@@ -58,6 +61,24 @@ command visit member
     given member.visits == 1
     visit member
     then member.visits == 2
+  does
+    Members.save member with visits: member.visits + 1
+
+command claim member
+  reads Session
+  writes Members
+  requires Session.email == member.email because \"only you can claim your membership\"
+  example
+    given Session.email == \"rob@example.com\"
+    given member.email == \"rob@example.com\"
+    given member.visits == 0
+    claim member
+    then member.visits == 1
+  example someone else
+    given Session.email == \"kim@example.com\"
+    given member.email == \"rob@example.com\"
+    claim member
+    then rejected because \"only you can claim your membership\"
   does
     Members.save member with visits: member.visits + 1
 
@@ -130,6 +151,31 @@ await call("/member/with_status", { status: "active" });
 beforeBatch = () => sqlite.exec(`UPDATE "Members" SET "_version" = "_version" + 1 WHERE "id" = 'rob'`);
 await call("/member/visit", { member: { id: "rob" } });
 await call("/member/visit", { member: { id: "rob" } });
+// Session.email comes only from a verified Cloudflare Access token.
+const enc = new TextEncoder();
+const alg = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
+const key = await crypto.subtle.generateKey(alg, true, ["sign", "verify"]);
+const jwk = { ...(await crypto.subtle.exportKey("jwk", key.publicKey)), kid: "k1" };
+globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }));
+const b64u = (b) => Buffer.from(b).toString("base64url");
+const part = (o) => b64u(enc.encode(JSON.stringify(o)));
+async function token(email) {
+  const h = part({ alg: "RS256", kid: "k1" });
+  const p = part({ aud: ["aud-1"], exp: Math.floor(Date.now() / 1000) + 600, email });
+  return `${h}.${p}.${b64u(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key.privateKey, enc.encode(`${h}.${p}`)))}`;
+}
+const access = { DB, POLICY_AUD: "aud-1", TEAM_DOMAIN: "team.example.com" };
+async function as(email, path, body) {
+  const headers = email === null ? {} : { "cf-access-jwt-assertion": await token(email) };
+  const res = await host.fetch(new Request("http://app" + path, { method: "POST", headers, body: JSON.stringify(body) }), access);
+  const out = await res.json();
+  console.log(res.status, JSON.stringify(out.member ?? out.reason ?? out.error ?? null));
+}
+await as("rob@example.com", "/member/claim", { member: { id: "rob" } });
+await as("kim@example.com", "/member/claim", { member: { id: "rob" } });
+await as(null, "/member/claim", { member: { id: "rob" } });
+// With no sign-in turned on, nobody is signed in: Session.email is "".
+await call("/member/claim", { member: { id: "rob" } });
 await call("/member/leave", { member: { id: "rob" } });
 await call("/member/lookup", { email: "rob@example.com" });
 console.log(JSON.stringify(sqlite.prepare(`SELECT "id", "visits", "_version" FROM "Members" ORDER BY "id"`).all()));
@@ -178,7 +224,11 @@ fn the_host_against_sqlite() {
         r#"200 [{"id":"old","email":"old@example.com","status":"active","visits":0},{"id":"rob","email":"rob@example.com","status":"active","visits":2}]"#,
         r#"409 "someone else changed this at the same moment, so nothing was saved""#,
         r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":3}"#,
-        r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":3}"#,
+        r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":4}"#,
+        r#"422 "only you can claim your membership""#,
+        r#"403 "this app needs you to sign in""#,
+        r#"422 "only you can claim your membership""#,
+        r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":4}"#,
         r#"200 null"#,
         r#"[{"id":"old","visits":null,"_version":1}]"#,
     ];

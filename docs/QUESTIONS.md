@@ -120,3 +120,11 @@ Rob asked for data access on SQLite first, Postgres later, command/query separat
 - **No migration from 0.2's key/value tables.** Nothing was deployed on 0.2. `maui dev` still reads rows saved in the browser by 0.2.
 - **A store layer.** host.js talks to a store with `find`, `filter`, `all` and `commit`. D1 is one; `maui dev` passes one kept in localStorage, with no SQL. Postgres would be a third.
 - **Testing the host against SQLite.** `crates/wasm/tests/storage.rs` runs the generated host.js and app.wasm with Node's built-in SQLite standing in for D1, because no JavaScript engine with SQLite ships with Rust. It's skipped where Node isn't installed. Users never need Node; `crates/check/tests/sql.rs` also runs the statements in the system `sqlite3` when there is one.
+
+## Who is signed in (December 4, 2026)
+
+- **`port Session` with `query email` returning Text,** built in like Clock. It reads like the rest of the language (`Session.email == account.owner`) and needs no new keyword. Examples fix it with `given Session.email == "..."`.
+- **Where the email comes from.** Only from the Cloudflare Access token, after host.js has checked its signature, audience and expiry. Never from a header the client sends. With no Access settings on the Worker it's `""`, so a rule like `Session.email == account.owner` refuses everyone until sign-in is on. That fails closed.
+- **Text, not `Text or none`.** Comparing with `""` is simpler than a `none` check before every use, and `""` can't match a real email.
+- **`maui dev` signs everyone in as `dev@localhost`.** The preview has no Access. The badge says so. The dev store and dev email are passed to the host by `maui dev` only, never through a Worker setting, so nothing on a deployed Worker can switch them on.
+- **Not built:** roles, groups, or anything beyond the email. An app can store an owner's email in a field and compare.

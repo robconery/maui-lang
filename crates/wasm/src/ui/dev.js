@@ -67,10 +67,10 @@ window.__mauiTransport = (async () => {
     WebAssembly.compileStreaming(fetch("/_maui/app.wasm")),
     fetch("/_maui/schema.json").then((r) => r.json()),
   ]);
-  const host = createHost(wasmModule, schema);
-  const store = storeFor(schema);
+  // In the preview everyone is signed in as dev@localhost, so Session.email has a value.
+  const host = createHost(wasmModule, schema, {}, { store: storeFor(schema), email: "dev@localhost" });
   return async (request) => {
-    const res = await host.fetch(request, { MAUI_DEV_STORE: store });
+    const res = await host.fetch(request, {});
     queueMicrotask(badge);
     return res;
   };
@@ -90,7 +90,7 @@ function badge() {
     document.body.append(el);
   }
   const n = rows().length;
-  el.querySelector("span").textContent = `maui dev · ${n} stored row${n === 1 ? "" : "s"} in this browser`;
+  el.querySelector("span").textContent = `maui dev · signed in as dev@localhost · ${n} stored row${n === 1 ? "" : "s"} in this browser`;
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", badge);

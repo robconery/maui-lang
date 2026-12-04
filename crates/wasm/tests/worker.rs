@@ -63,10 +63,14 @@ fn worker_files_for_the_examples() {
     assert!(files.entry.contains("export default createHost(wasmModule, schema, assets);"));
     // With Access turned on and its two values set, the host checks every request's token.
     // tests/access.rs runs the check itself in headless Chrome.
-    assert!(files.host.contains("if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return true;"));
     assert!(files
         .host
-        .contains("aud.includes(env.POLICY_AUD) && claims.exp * 1000 > Date.now()"));
+        .contains(r#"if (!env || !env.POLICY_AUD || !env.TEAM_DOMAIN) return "";"#));
+    assert!(files
+        .host
+        .contains("if (!(ok && aud.includes(env.POLICY_AUD) && claims.exp * 1000 > Date.now())) return null;"));
+    // Only `maui dev` passes a store and a signed-in email; the Worker's entry never does.
+    assert!(files.entry.contains("createHost(wasmModule, schema, assets);"));
 
     // A project's own page replaces the generated index; the generated one stays at /_maui/.
     let mine = wasm::worker::build(&c.program, "examples", None, &[("index.html".into(), b"<p>mine</p>".to_vec())]);
