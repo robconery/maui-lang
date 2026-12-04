@@ -64,6 +64,20 @@ command visit member
   does
     Members.save member with visits: member.visits + 1
 
+query room member
+  returns Bool
+  reads Members
+  does
+    let active = Members.in_state active
+    count of active < 3
+
+command join_small member
+  reads Members
+  writes Members
+  requires room member because \"the club is full\"
+  does
+    Members.save member
+
 command claim member
   reads Session
   writes Members
@@ -110,19 +124,23 @@ let beforeBatch = null;
 function statement(sql, args = []) {
   const s = sqlite.prepare(sql);
   return {
+    sql,
     bind: (...a) => statement(sql, a),
     async first() { return s.get(...args) ?? null; },
     async all() { return { results: s.all(...args) }; },
-    run() { return s.run(...args); },
+    // In a batch D1 answers every statement with a result; a SELECT's has its rows.
+    exec() { return sql.startsWith("SELECT") ? { results: s.all(...args) } : s.run(...args); },
+    async run() { return s.run(...args); },
   };
 }
 const DB = {
   prepare: (sql) => statement(sql),
   async batch(stmts) {
-    if (beforeBatch) { const f = beforeBatch; beforeBatch = null; f(); }
+    // The other request lands just before this one's writes.
+    if (beforeBatch && stmts.some((s) => !s.sql.startsWith("SELECT"))) { const f = beforeBatch; beforeBatch = null; f(); }
     sqlite.exec("BEGIN");
     try {
-      const out = stmts.map((s) => s.run());
+      const out = stmts.map((s) => s.exec());
       sqlite.exec("COMMIT");
       return out;
     } catch (e) {
@@ -139,6 +157,10 @@ async function call(path, body) {
   console.log(res.status, JSON.stringify(out.result ?? out.member ?? out.reason ?? out.error ?? null));
 }
 const rob = { id: "rob", email: "rob@example.com", status: "active", visits: 0 };
+// Two stored rows share an email, so the unique lookup can't be made: every request says so.
+sqlite.exec(`INSERT INTO "Members" VALUES ('old2', 'old@example.com', 'active', 1)`);
+await call("/member/lookup", { email: "old@example.com" });
+sqlite.exec(`DELETE FROM "Members" WHERE "id" = 'old2'`);
 await call("/member/lookup", { email: "old@example.com" });
 await call("/member/join", { member: rob });
 await call("/member/join", { member: rob });
@@ -151,6 +173,17 @@ await call("/member/with_status", { status: "active" });
 beforeBatch = () => sqlite.exec(`UPDATE "Members" SET "_version" = "_version" + 1 WHERE "id" = 'rob'`);
 await call("/member/visit", { member: { id: "rob" } });
 await call("/member/visit", { member: { id: "rob" } });
+// A list read is guarded too: another request adds a member between this one's count and its save.
+beforeBatch = () => {
+  sqlite.exec(`INSERT INTO "Members" VALUES ('sam', 'sam@example.com', 'active', 0, 1)`);
+  sqlite.exec(`UPDATE "_maui_tables" SET "version" = "version" + 1 WHERE "name" = 'Members'`);
+};
+await call("/member/join_small", { member: { id: "ana", email: "ana@example.com", status: "active", visits: 0 } });
+await call("/member/join_small", { member: { id: "ana", email: "ana@example.com", status: "active", visits: 0 } });
+// A stored case the type no longer has.
+sqlite.exec(`UPDATE "Members" SET "status" = 'banned' WHERE "id" = 'sam'`);
+await call("/member/lookup", { email: "sam@example.com" });
+sqlite.exec(`DELETE FROM "Members" WHERE "id" IN ('sam', 'ana')`);
 // Session.email comes only from a verified Cloudflare Access token.
 const enc = new TextEncoder();
 const alg = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
@@ -213,6 +246,7 @@ fn the_host_against_sqlite() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}\n{stderr}");
     let expected = [
+        r#"500 "Members already holds two rows with the same email, so a lookup by email can't return just one""#,
         // The row stored before `visits` existed reads it as 0.
         r#"200 {"id":"old","email":"old@example.com","status":"active","visits":0}"#,
         r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":0}"#,
@@ -224,6 +258,9 @@ fn the_host_against_sqlite() {
         r#"200 [{"id":"old","email":"old@example.com","status":"active","visits":0},{"id":"rob","email":"rob@example.com","status":"active","visits":2}]"#,
         r#"409 "someone else changed this at the same moment, so nothing was saved""#,
         r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":3}"#,
+        r#"409 "someone else changed this at the same moment, so nothing was saved""#,
+        r#"422 "the club is full""#,
+        r#"500 "stored Member.status is \"banned\", which is no longer one of: active, left""#,
         r#"200 {"id":"rob","email":"rob@example.com","status":"active","visits":4}"#,
         r#"422 "only you can claim your membership""#,
         r#"403 "this app needs you to sign in""#,

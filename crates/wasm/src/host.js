@@ -14,9 +14,10 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
   // fetched, and the call runs again from the start with a fresh memory. Writes are held
   // until the call finishes and then committed in one batch, so they all land or none do.
   class Missing {
-    constructor(port, value) {
+    constructor(port, value, limit = 0) {
       this.port = port;
       this.value = value;
+      this.limit = limit;
     }
   }
 
@@ -194,17 +195,39 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
     return v;
   }
 
+  // Stored data that no longer matches its type: a case that was renamed or removed.
+  class StoredData extends Error {}
+
+  // A value stored before its type gained fields reads the new fields as their zero value,
+  // as a new column does. A case the type no longer has can't be read.
+  function upgrade(t, v, path) {
+    if (v === null || v === undefined) return zero(t);
+    switch (t.kind) {
+      case "opt":
+        return upgrade(t.of, v, path);
+      case "choice":
+        if (!t.cases.includes(v)) throw new StoredData(`stored ${path} is "${v}", which is no longer one of: ${t.cases.join(", ")}`);
+        return v;
+      case "list":
+        return Array.isArray(v) ? v.map((x, i) => upgrade(t.of, x, `${path}[${i}]`)) : [];
+      case "record":
+        return Object.fromEntries(schema.records[t.id].fields.map(([n, ft]) => [n, upgrade(ft, v[n], `${path}.${n}`)]));
+      default:
+        return v;
+    }
+  }
+
   function fromRow(table, r) {
     const t = schema.tables[table];
-    const fields = schema.records[t.record].fields;
+    const rec = schema.records[t.record];
     const row = {};
     t.columns.forEach(([name, kind], i) => {
       const v = r[name];
-      const ft = fields[i][1];
+      const ft = rec.fields[i][1];
       if (v === null || v === undefined) row[name] = zero(ft);
       else if (kind === "bool") row[name] = v !== 0 && v !== false;
-      else if (kind === "json") row[name] = JSON.parse(v);
-      else row[name] = v;
+      else if (kind === "json") row[name] = upgrade(ft, JSON.parse(v), `${rec.name}.${name}`);
+      else row[name] = upgrade(ft, v, `${rec.name}.${name}`);
     });
     return { row, version: r._version };
   }
@@ -216,36 +239,50 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
       async ensure() {
         const names = Object.keys(schema.tables);
         if (names.length === 0) return;
-        await db.batch([db.prepare(schema.guard), ...names.map((n) => db.prepare(sql(n).create))]);
+        await db.batch([db.prepare(schema.guard), db.prepare(schema.tablesTable), ...names.map((n) => db.prepare(sql(n).create))]);
         for (const n of names) {
           // A field added since the table was made gets its column; rows stored before it read as the field's zero value.
           const { results } = await db.prepare(sql(n).columns).all();
           const have = new Set(results.map((c) => c.name));
           const add = schema.tables[n].columns.filter(([c]) => !have.has(c)).map(([c]) => db.prepare(sql(n).add[c]));
-          const indexes = sql(n).indexes.map((i) => db.prepare(i));
-          if (add.length + indexes.length > 0) await db.batch([...add, ...indexes]);
+          if (add.length > 0) await db.batch(add);
+          // Each index on its own, so the one that can't be made is the one named.
+          for (const [i, stmt] of sql(n).indexes.entries()) {
+            try {
+              await db.prepare(stmt).run();
+            } catch (e) {
+              const field = schema.tables[n].unique[i];
+              if (field === undefined) throw e;
+              throw new StoredData(`${n} already holds two rows with the same ${field}, so a lookup by ${field} can't return just one`);
+            }
+          }
         }
       },
       async find(table, field, value) {
         const r = await db.prepare(sql(table).find[field]).bind(value).first();
         return r ? fromRow(table, r) : null;
       },
+      // A list comes with its table's version, read in the same batch (one transaction), so
+      // the commit can tell whether any write to the table came after it.
       async filter(table, field, value, max) {
-        const { results } = await db.prepare(sql(table).filter[field]).bind(value, max).all();
-        return results.map((r) => fromRow(table, r));
+        const [v, list] = await db.batch([db.prepare(schema.tableVersion).bind(table), db.prepare(sql(table).filter[field]).bind(value, max)]);
+        return { hits: list.results.map((r) => fromRow(table, r)), version: v.results.length ? v.results[0].version : null };
       },
       async all(table, max) {
-        const { results } = await db.prepare(sql(table).all).bind(max).all();
-        return results.map((r) => fromRow(table, r));
+        const [v, list] = await db.batch([db.prepare(schema.tableVersion).bind(table), db.prepare(sql(table).all).bind(max)]);
+        return { hits: list.results.map((r) => fromRow(table, r)), version: v.results.length ? v.results[0].version : null };
       },
-      // One batch: first a guard for every row read, then the writes. D1 runs a batch as one
-      // transaction, so a guard that fails leaves every write unmade.
+      // One batch: first a guard for every row and list read, then the writes, then one count
+      // per table written. D1 runs a batch as one transaction, so a guard that fails leaves
+      // every write unmade.
       async commit(writes, seen) {
         const stmts = [];
         for (const s of seen) {
-          if (s.found) stmts.push(db.prepare(sql(s.table).guardVersion).bind(s.key, s.version));
+          if (s.list) stmts.push(db.prepare(schema.guardTable).bind(s.table, s.version));
+          else if (s.found) stmts.push(db.prepare(sql(s.table).guardVersion).bind(s.key, s.version));
           else stmts.push(db.prepare(sql(s.table).guardAbsent[s.field]).bind(s.value));
         }
+        for (const t of new Set(writes.map((w) => w.table))) stmts.push(db.prepare(schema.tableBump).bind(t, 1));
         for (const w of writes) {
           const t = schema.tables[w.table];
           if (w.store === "delete") stmts.push(db.prepare(sql(w.table).delete).bind(w.row[t.key]));
@@ -298,8 +335,9 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
       }
     }
     const now = Date.now();
-    // One run, plus one more for each storage read the compiler counted.
-    const maxAttempts = op.reads + 1;
+    // One run, plus one more for each storage read the compiler counted, plus one more each
+    // for a list this call's own writes left short.
+    const maxAttempts = 2 * op.reads + 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const writes = [];
       let inst;
@@ -326,21 +364,34 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
           }
           if (p.store === "find") {
             const value = codec.decode(p.params[0], args[0]);
-            for (let i = writes.length - 1; i >= 0; i--) {
-              const w = writes[i];
-              if (w.table === p.table && w.row[p.field] === value) return codec.encode(p.returns, w.store === "save" ? w.row : null, p.table);
-            }
             const k = one(p.table, p.field, value);
-            if (!fetched.has(k)) throw new Missing(p, value);
-            const hit = fetched.get(k);
-            return codec.encode(p.returns, hit ? hit.row : null, p.table);
+            const ours = writes.filter((w) => w.table === p.table);
+            // The stored row only matters if none of this call's writes already says what holds.
+            let row;
+            if (!ours.some((w) => w.store === "save" && w.row[p.field] === value) || fetched.has(k)) {
+              if (!fetched.has(k)) throw new Missing(p, value);
+              row = fetched.get(k) ? fetched.get(k).row : null;
+            }
+            // Replay this call's writes in order: a save with the value is the row; a save or
+            // delete of the row found replaces it, so a row whose value changed is gone.
+            const key = schema.tables[p.table].key;
+            for (const w of ours) {
+              if (row && w.row[key] === row[key]) row = w.store === "save" && w.row[p.field] === value ? w.row : null;
+              else if (w.store === "save" && w.row[p.field] === value) row = w.row;
+            }
+            return codec.encode(p.returns, row || null, p.table);
           }
           const value = p.store === "where" ? codec.decode(p.params[0], args[0]) : null;
           const k = many(p.table, p.field, value);
-          if (!fetched.has(k)) throw new Missing(p, value);
-          let rows = latest(p.table, fetched.get(k).map((h) => h.row));
+          const max = p.returns.max;
+          // Rows this call deleted or moved out may leave the stored list short: ask for as many
+          // more rows as the call made writes to the table.
+          const need = max + writes.filter((w) => w.table === p.table).length;
+          const got = fetched.get(k);
+          if (!got || (got.limit < need && got.hits.length >= got.limit)) throw new Missing(p, value, need);
+          let rows = latest(p.table, got.hits.map((h) => h.row));
           if (p.store === "where") rows = rows.filter((r) => r[p.field] === value);
-          return codec.encode(p.returns, rows.slice(0, p.returns.max), p.table);
+          return codec.encode(p.returns, rows.slice(0, max), p.table);
         };
       }
       inst = new WebAssembly.Instance(wasmModule, { ports });
@@ -357,8 +408,13 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
         if (e instanceof Missing) {
           const p = e.port;
           if (p.store === "find") await lookup(p.table, p.field, e.value);
-          else if (p.store === "where") fetched.set(many(p.table, p.field, e.value), await store.filter(p.table, p.field, e.value, p.returns.max));
-          else fetched.set(many(p.table, p.field, null), await store.all(p.table, p.returns.max));
+          else {
+            const limit = e.limit || p.returns.max;
+            const got = p.store === "where" ? await store.filter(p.table, p.field, e.value, limit) : await store.all(p.table, limit);
+            fetched.set(many(p.table, p.field, e.value), { ...got, limit });
+            // Any write to the table after this read could change the list.
+            seen.push({ table: p.table, list: true, version: got.version });
+          }
           continue;
         }
         throw e;
@@ -483,6 +539,7 @@ export function createHost(wasmModule, schema, assets = {}, dev = null) {
         return await run(op, input, store, email);
       } catch (e) {
         if (e instanceof BadInput) return json(400, { error: e.message, fix: e.fix });
+        if (e instanceof StoredData) return json(500, { error: e.message, fix: "change those rows in the D1 console, or change the type back" });
         return json(500, { error: String(e) });
       }
     },

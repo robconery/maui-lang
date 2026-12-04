@@ -219,11 +219,15 @@ fn schema(p: &Program) -> String {
         })
         .collect();
     format!(
-        "{{\n\"records\":[{}],\n\"ops\":[\n{}\n],\n\"ports\":[\n{}\n],\n\"guard\":{},\n\"tables\":{{\n{}\n}}\n}}\n",
+        "{{\n\"records\":[{}],\n\"ops\":[\n{}\n],\n\"ports\":[\n{}\n],\n\"guard\":{},\n\"tablesTable\":{},\n\"tableVersion\":{},\n\"tableBump\":{},\n\"guardTable\":{},\n\"tables\":{{\n{}\n}}\n}}\n",
         records.join(","),
         ops.join(",\n"),
         ports.join(",\n"),
         q(check::sql::GUARD_TABLE),
+        q(check::sql::TABLES_TABLE),
+        q(check::sql::TABLE_VERSION),
+        q(check::sql::TABLE_BUMP),
+        q(check::sql::GUARD_TABLE_VERSION),
         tables(p).join(",\n")
     )
 }

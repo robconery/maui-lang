@@ -37,7 +37,7 @@ fn worker_files_for_the_examples() {
     );
     assert!(files.host.contains("reason: reasonFor(rejected)"));
     // The replay bound comes from the counted reads, not a fixed number.
-    assert!(files.host.contains("const maxAttempts = op.reads + 1;"));
+    assert!(files.host.contains("const maxAttempts = 2 * op.reads + 1;"));
     assert!(wasmparser_magic(&files.wasm));
 
     // The Worker serves a generated page with a form for every operation, and the files a

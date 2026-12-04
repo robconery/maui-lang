@@ -8,6 +8,11 @@ const PREFIX = "maui-dev:" + location.port + ":";
 // version. It answers the same lookups, guards and unique fields as the D1 store, with no SQL.
 function storeFor(schema) {
   const at = (table, key) => PREFIX + table + ":" + JSON.stringify(key);
+  const versionAt = (table) => PREFIX + "_tables:" + table;
+  const tableVersion = (table) => {
+    const v = localStorage.getItem(versionAt(table));
+    return v === null ? null : Number(v);
+  };
   const tableRows = (table) =>
     Object.keys(localStorage)
       .filter((k) => k.startsWith(PREFIX + table + ":"))
@@ -24,17 +29,30 @@ function storeFor(schema) {
       return tableRows(table).find((r) => r.row[field] === value) || null;
     },
     async filter(table, field, value, max) {
-      return tableRows(table).filter((r) => r.row[field] === value).slice(0, max);
+      return { hits: tableRows(table).filter((r) => r.row[field] === value).slice(0, max), version: tableVersion(table) };
     },
     async all(table, max) {
-      return tableRows(table).slice(0, max);
+      return { hits: tableRows(table).slice(0, max), version: tableVersion(table) };
     },
+    // The same guards and unique fields as the D1 store, with SQLite's words for a failure.
     async commit(writes, seen) {
       for (const s of seen) {
-        const now = tableRows(s.table).find((r) => r.row[s.found ? schema.tables[s.table].key : s.field] === (s.found ? s.key : s.value));
-        if (s.found ? !now || now.version !== s.version : now) throw new Error("NOT NULL constraint failed: _maui_guard.ok");
+        let stale;
+        if (s.list) stale = tableVersion(s.table) !== s.version;
+        else {
+          const key = schema.tables[s.table].key;
+          const now = tableRows(s.table).find((r) => (s.found ? r.row[key] === s.key : r.row[s.field] === s.value));
+          stale = s.found ? !now || now.version !== s.version : !!now;
+        }
+        if (stale) throw new Error("NOT NULL constraint failed: _maui_guard.ok");
       }
+      // The table as this batch leaves it, so later writes see earlier ones.
       const next = new Map();
+      const current = (table) => {
+        const out = new Map(tableRows(table).map((r) => [at(table, r.row[schema.tables[table].key]), r]));
+        for (const [k, v] of next) if (k.startsWith(PREFIX + table + ":")) v === null ? out.delete(k) : out.set(k, v);
+        return out;
+      };
       for (const w of writes) {
         const t = schema.tables[w.table];
         const k = at(w.table, w.row[t.key]);
@@ -42,17 +60,20 @@ function storeFor(schema) {
           next.set(k, null);
           continue;
         }
-        const old = next.has(k) ? next.get(k) : JSON.parse(localStorage.getItem(k));
+        const rows = current(w.table);
         for (const f of t.unique) {
-          const clash = tableRows(w.table).find((r) => r.row[f] === w.row[f] && r.row[t.key] !== w.row[t.key]);
+          if (w.row[f] === null || w.row[f] === undefined) continue;
+          const clash = [...rows].find(([rk, r]) => rk !== k && r.row[f] === w.row[f]);
           if (clash) throw new Error(`UNIQUE constraint failed: ${w.table}.${f}`);
         }
+        const old = rows.get(k);
         next.set(k, { row: w.row, version: old ? old.version + 1 : 1 });
       }
       for (const [k, v] of next) {
         if (v === null) localStorage.removeItem(k);
         else localStorage.setItem(k, JSON.stringify(v));
       }
+      for (const table of new Set(writes.map((w) => w.table))) localStorage.setItem(versionAt(table), String((tableVersion(table) || 0) + 1));
     },
   };
 }
@@ -89,7 +110,7 @@ function badge() {
     });
     document.body.append(el);
   }
-  const n = rows().length;
+  const n = rows().filter((k) => !k.startsWith(PREFIX + "_tables:")).length;
   el.querySelector("span").textContent = `maui dev · signed in as dev@localhost · ${n} stored row${n === 1 ? "" : "s"} in this browser`;
 }
 

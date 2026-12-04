@@ -82,6 +82,17 @@ pub struct TableSql {
 /// fails the whole batch and nothing in it is written.
 pub const GUARD_TABLE: &str = "CREATE TABLE IF NOT EXISTS \"_maui_guard\" (\"ok\" INTEGER NOT NULL)";
 
+/// One version per table, counted up by every batch that writes to it. A command that read a
+/// list guards on its table's version, since any write to the table could change the list.
+pub const TABLES_TABLE: &str = "CREATE TABLE IF NOT EXISTS \"_maui_tables\" (\"name\" TEXT PRIMARY KEY, \"version\" INTEGER NOT NULL)";
+/// The version of the table named ?.
+pub const TABLE_VERSION: &str = "SELECT \"version\" FROM \"_maui_tables\" WHERE \"name\" = ?";
+/// Counts up the version of the table named ?, by ? (always 1).
+pub const TABLE_BUMP: &str = "INSERT INTO \"_maui_tables\" (\"name\", \"version\") VALUES (?, ?) ON CONFLICT (\"name\") DO UPDATE SET \"version\" = \"_maui_tables\".\"version\" + excluded.\"version\"";
+/// Fails the batch unless the table named ? still has version ? (NULL if never written).
+pub const GUARD_TABLE_VERSION: &str =
+    "INSERT INTO \"_maui_guard\" (\"ok\") SELECT NULL WHERE (SELECT \"version\" FROM \"_maui_tables\" WHERE \"name\" = ?) IS NOT ?";
+
 pub fn col_kind(p: &Program, t: &Ty) -> ColKind {
     match t {
         Ty::Int | Ty::Time => ColKind::Int,
@@ -220,7 +231,10 @@ pub fn statements(t: &Table) -> TableSql {
 /// Every statement a deployed app carries: the guard table, then each table's statements.
 /// The Worker gets exactly these, so checking them checks all the SQL it can run.
 pub fn all_statements(p: &Program) -> Vec<String> {
-    let mut out = vec![GUARD_TABLE.to_string()];
+    let mut out: Vec<String> = [GUARD_TABLE, TABLES_TABLE, TABLE_VERSION, TABLE_BUMP, GUARD_TABLE_VERSION]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     for t in tables(p) {
         let s = statements(&t);
         out.push(s.create);
@@ -256,6 +270,7 @@ const WORDS: &[&str] = &[
     "INSERT",
     "INTEGER",
     "INTO",
+    "IS",
     "KEY",
     "LIMIT",
     "NOT",
@@ -336,6 +351,7 @@ pub fn has_storage(p: &Program) -> bool {
 pub fn snapshot(p: &Program) -> String {
     let mut s = String::new();
     for t in tables(p) {
+        s.push_str(&format!("{} key {}\n", t.name, t.columns[t.key].0));
         for (c, k) in &t.columns {
             s.push_str(&format!("{} {c} {}\n", t.name, k.word()));
         }
@@ -354,6 +370,18 @@ pub fn changed_columns(previous: &str, p: &Program) -> Vec<(String, String)> {
         let (Some(t), Some(c), Some(k)) = (parts.next(), parts.next(), parts.next()) else {
             continue;
         };
+        if c == "key" {
+            // The key is the table's PRIMARY KEY, which a stored table can't change.
+            let key_line = format!("{t} key ");
+            let now_key = now.lines().find_map(|l| l.strip_prefix(key_line.as_str()));
+            if let Some(new) = now_key.filter(|n| *n != k) {
+                out.push((
+                    format!("{t} is keyed by {k} and would now be keyed by {new}; a stored table keeps its key"),
+                    format!("keep `query find {k}`, and give the {new} lookup another name"),
+                ));
+            }
+            continue;
+        }
         let Some(new) = now.lines().find_map(|l| {
             let mut q = l.split_whitespace();
             (q.next() == Some(t) && q.next() == Some(c)).then(|| q.next().unwrap_or("").to_string())

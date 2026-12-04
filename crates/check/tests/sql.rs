@@ -192,11 +192,18 @@ fn a_field_whose_stored_kind_changes_is_refused_at_deploy() {
     let p = program();
     assert_eq!(
         sql::snapshot(&p),
-        "Signups id text\nSignups email text\nSignups status case\nSignups tags json\n"
+        "Signups key id\nSignups id text\nSignups email text\nSignups status case\nSignups tags json\n"
     );
     // Unchanged, a new field, or a dropped field: all fine.
     assert!(sql::changed_columns(&sql::snapshot(&p), &p).is_empty());
     assert!(sql::changed_columns("Signups id text\nSignups gone int\n", &p).is_empty());
+    assert_eq!(
+        sql::changed_columns("Signups key email\n", &p),
+        [(
+            "Signups is keyed by email and would now be keyed by id; a stored table keeps its key".to_string(),
+            "keep `query find email`, and give the id lookup another name".to_string()
+        )]
+    );
     let changed = sql::changed_columns("Signups email int\n", &p);
     assert_eq!(
         changed,

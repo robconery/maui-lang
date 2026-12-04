@@ -75,6 +75,8 @@ pub struct Io {
     pub writes: u64,
     /// Rows those queries can read: one for `find`, the list's maximum for `all`.
     pub rows: u64,
+    /// Of the reads, those that return a list. Each also reads its table's version.
+    pub lists: u64,
 }
 
 impl Io {
@@ -83,6 +85,7 @@ impl Io {
             reads: self.reads + o.reads,
             writes: self.writes + o.writes,
             rows: self.rows + o.rows,
+            lists: self.lists + o.lists,
         }
     }
     fn max(self, o: Io) -> Io {
@@ -90,6 +93,7 @@ impl Io {
             reads: self.reads.max(o.reads),
             writes: self.writes.max(o.writes),
             rows: self.rows.max(o.rows),
+            lists: self.lists.max(o.lists),
         }
     }
     fn times(self, n: u64) -> Io {
@@ -97,6 +101,7 @@ impl Io {
             reads: self.reads * n,
             writes: self.writes * n,
             rows: self.rows * n,
+            lists: self.lists * n,
         }
     }
 }
@@ -143,6 +148,7 @@ pub fn request_io(p: &Program, op: OpId) -> Io {
         reads: n,
         writes: 0,
         rows: n,
+        lists: 0,
     };
     io(p, op).add(load)
 }
@@ -179,11 +185,13 @@ fn expr_io(p: &Program, e: &TExpr) -> Io {
                         Some(t @ Ty::List(..)) => list_max(t),
                         _ => 1,
                     },
+                    lists: matches!(&p.port_ops[*pid].returns, Some(Ty::List(..))) as u64,
                 },
                 (PortKind::Storage, OpKind::Command) => Io {
                     reads: 0,
                     writes: 1,
                     rows: 0,
+                    lists: 0,
                 },
             };
             args.iter().fold(own, |a, x| a.add(sub(x)))
@@ -353,13 +361,14 @@ pub fn report(p: &Program, limits: &Limits, m: &Measured) -> Report {
             )),
         }
     }
-    // Queries per request. A command that writes also checks, in the same batch, that every
-    // row it read is unchanged: one more statement per read.
+    // Queries per request. A list read also reads its table's version. A command that writes
+    // also checks, in the same batch, that every row and list it read is unchanged (one guard
+    // per read), and counts each write against its table's version (at most one per write).
     let qlimit = limits.get("d1_queries_per_request");
     let mut worst_q = 0;
     for o in &ops {
         let guards = if o.io.writes > 0 { o.io.reads } else { 0 };
-        let q = o.io.reads + o.io.writes + guards;
+        let q = o.io.reads + o.io.lists + 2 * o.io.writes + guards;
         worst_q = worst_q.max(q);
         if q > qlimit {
             lines.push(line(
