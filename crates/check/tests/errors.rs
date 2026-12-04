@@ -1152,7 +1152,7 @@ fn example_errors() {
     err1(
         &base("    deposit 50, to: account\n", "    deposit nope, to: account\n"),
         "`nope` is not a parameter of deposit",
-        "use a parameter name or a literal",
+        "an example can't make up a value: use a literal or a parameter (amount, account)",
     );
     err1(
         &base("    given account.balance == 100", "    given account.status == shut"),
@@ -1172,7 +1172,7 @@ fn example_errors() {
     err1(
         &base("    given account.balance == 100", "    given account.balance > 100"),
         "a `given` fixes one value with `==`",
-        "write it as `given account.balance == 100`",
+        "write it as `given account.id == ...` with a literal",
     );
     let listy = base(
         "    status   open | frozen",
@@ -1211,7 +1211,7 @@ fn example_errors() {
     err1(
         &base("    given account.balance == 100", "    given 1 == 1"),
         "a `given` fixes a parameter, a field, a list's count or a port query",
-        "given account.balance == 100",
+        "write it as `given account.id == ...` with a literal",
     );
 }
 
@@ -1316,4 +1316,19 @@ fn because_errors() {
         "no `requires` of deposit gives the reason \"zero\"",
         "add `because \"zero\"` to the `requires` line this example breaks",
     );
+}
+
+/// A field whose type doesn't exist is one error, not one more at every use of the field.
+#[test]
+fn an_unknown_field_type_is_reported_once() {
+    let src = base("    id       Id", "    id       Id\n    tip      Cents");
+    let src = src.replacen(
+        "    given account.balance == 100",
+        "    given account.tip == 5\n    given account.balance == 100",
+        1,
+    );
+    let diags = run(&[("account.mz", &src)]);
+    expect(Level::Error, &diags, "there is no type named Cents", "define it with fields");
+    let errors: Vec<String> = diags.iter().filter(|d| d.level == Level::Error).map(|d| d.to_string()).collect();
+    assert_eq!(errors.len(), 1, "{}", errors.join("\n\n"));
 }

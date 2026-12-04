@@ -406,6 +406,9 @@ impl Ck {
                     }
                 }
                 out.push((f.name.text.clone(), ty));
+            } else {
+                // The type's error is reported; keep the field so every use of it isn't a second error.
+                out.push((f.name.text.clone(), Ty::Int));
             }
         }
         self.p.types[id].kind = TypeKind::Record(out);
@@ -2152,11 +2155,16 @@ impl<'a> Typer<'a> {
             ExprKind::None => (GVal::None, Ty::NoneLit),
             ExprKind::Name(n) if self.opi().params.iter().all(|p| p.name != *n) => {
                 let Ty::Choice(c) = want else {
-                    return self.err(
-                        e.span,
-                        format!("`{n}` is not a parameter of {}", self.opi().name),
-                        "use a parameter name or a literal",
-                    );
+                    let names: Vec<String> = self.opi().params.iter().map(|p| p.name.clone()).collect();
+                    let fix = if names.is_empty() {
+                        format!("{} takes no parameters, so use a literal", self.opi().name)
+                    } else {
+                        format!(
+                            "an example can't make up a value: use a literal or a parameter ({})",
+                            names.join(", ")
+                        )
+                    };
+                    return self.err(e.span, format!("`{n}` is not a parameter of {}", self.opi().name), fix);
                 };
                 let Some(i) = self.p.choices[*c].cases.iter().position(|x| x == n) else {
                     let cases = self.p.choices[*c].cases.join(", ");
@@ -2182,8 +2190,26 @@ impl<'a> Typer<'a> {
         Ok(v)
     }
 
+    /// A `given` written for this operation's own first parameter.
+    fn given_fix(&self) -> String {
+        let params = &self.opi().params;
+        let record = params.iter().find(|p| matches!(p.ty, Ty::Record(_)));
+        let Some(p) = record.or(params.first()) else {
+            return "fix a port query, as in `given Ledger.find id == none`".into();
+        };
+        let path = match &p.ty {
+            Ty::Record(id) => match self.p.fields(*id).first() {
+                Some((f, _)) => format!("{}.{f}", p.name),
+                None => p.name.clone(),
+            },
+            _ => p.name.clone(),
+        };
+        format!("write it as `given {path} == ...` with a literal")
+    }
+
     fn given(&mut self, g: &Expr) -> R<Given> {
-        let fix = "write it as `given account.balance == 100`";
+        let fix = self.given_fix();
+        let fix = fix.as_str();
         let ExprKind::Bin(BinOp::Eq, l, r) = &g.kind else {
             return self.err(g.span, "a `given` fixes one value with `==`", fix);
         };

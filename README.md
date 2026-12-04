@@ -156,8 +156,9 @@ The first build takes a few minutes, mostly Wasmtime. Releases are built by [`.g
 
 | Command | What it does |
 | --- | --- |
-| `maui new <name>` | Creates a project with one module and passing examples. |
-| `maui check [path]` | Parses, runs every check, runs the examples and generated inputs in Wasmtime, and prints the budget. |
+| `maui new <name>` | Creates a web app: a module, a presenter, a page and passing examples. |
+| `maui dev [path]` | Serves the app at http://127.0.0.1:8787 and reloads it when a file changes. |
+| `maui check [path]` | Parses, runs every check, runs the examples and generated inputs in Wasmtime, opens the page in headless Chrome if one is installed, and prints the budget. |
 | `maui read <file.mz>` | Shows a module with its margin marks. |
 | `maui deploy [path]` | Builds the Worker and deploys it to Cloudflare Workers with a D1 database. |
 | `maui teach [path]` | Writes the language reference into your agent's `CLAUDE.md` or `AGENTS.md`. |
@@ -173,7 +174,7 @@ security add-generic-password -s maui -a cloudflare -w
 
 Paste a token with Workers and D1 edit rights. Every query and command is exposed at `POST /module/operation`, JSON in and JSON out, and `GET /_maui/operations` lists them. `GET /` serves the app's page (see docs/UI.md). A call that breaks a `requires` gets a 422 with the reason, such as `{"rejected": true, "reason": "there is not enough money"}`.
 
-There's no auth on those endpoints yet. Don't deploy anything you care about until that's designed.
+Anyone with the URL can call those endpoints until you turn on Cloudflare Access, which is free for up to 50 people. In the dashboard, open the Worker, then Settings, then Domains & Routes, and turn on Cloudflare Access for its workers.dev address. Then set the two values it shows as the Worker's `POLICY_AUD` and `TEAM_DOMAIN` variables, and the Worker checks every request's Access token itself: signature, audience and expiry. `maui deploy` prints these steps.
 
 ### Editor support
 
